@@ -524,8 +524,8 @@ void Ath10kPCIDevice::serviceRXReorder(UInt64 nowMs)
 const char *Ath10kPCIDevice::submitNetworkCE(UInt32 ce,Ath10kDMABuffer &buffer,UInt32 bytes,UInt32 &next)
 {
     Ath10k::CESnapshot snapshot{};
-    const UInt32 entries=Ath10k::kCEHostConfig[ce].srcEntries;
-    if(!bytes || bytes>Ath10k::kCEHostConfig[ce].srcSizeMax ||
+    const UInt32 entries=ceHostConfig(ce).srcEntries;
+    if(!bytes || bytes>ceHostConfig(ce).srcSizeMax ||
        !Ath10k::dmaSpan32(buffer.dmaAddress(),bytes))return "connection-ce-size";
     if(!Ath10k::readCESnapshot(_regs,ce,snapshot) || !validateBMIPipeStructure(ce,snapshot) ||
        snapshot.srcWriteIndex>=entries || snapshot.currentSrcRead!=snapshot.srcWriteIndex ||
@@ -1153,7 +1153,7 @@ const char *Ath10kPCIDevice::submitDataPacket(const UInt8 *data,UInt32 bytes,UIn
        (!buf.fragments.allocated() && !buf.fragments.allocate(16,16,_dmaMapper)))return "data-tx-allocation";
     if(!Ath10k::dmaSpan32(buf.payload.dmaAddress(),2048) || !Ath10k::dmaSpan32(buf.command.dmaAddress(),256) ||
        !Ath10k::dmaSpan32(buf.fragments.dmaAddress(),16))return "data-tx-dma-span";
-    const UInt32 entries=Ath10k::kCEHostConfig[4].srcEntries;
+    const UInt32 entries=ceHostConfig(4).srcEntries;
     Ath10k::CESnapshot snap{};
     if(!Ath10k::readCESnapshot(_regs,4,snap) || !validateBMIPipeStructure(4,snap) ||
        snap.srcWriteIndex>=entries || snap.currentSrcRead>=entries)return "data-tx-ce-state";
@@ -1189,7 +1189,7 @@ const char *Ath10kPCIDevice::serviceDataTX(UInt64 nowMs)
 {
     serviceRXReorder(nowMs);
     auto &s=_connection;if(!s.dataPending){s.dataStallArmed=s.dataPauseArmed=false;return nullptr;}
-    const UInt32 entries=Ath10k::kCEHostConfig[4].srcEntries,mask=entries-1;
+    const UInt32 entries=ceHostConfig(4).srcEntries,mask=entries-1;
     Ath10k::CESnapshot snap{};
     if(!Ath10k::readCESnapshot(_regs,4,snap) || !validateBMIPipeStructure(4,snap) ||
        snap.srcWriteIndex!=s.dataWrite || snap.currentSrcRead>=entries)return "data-tx-completion-ce";

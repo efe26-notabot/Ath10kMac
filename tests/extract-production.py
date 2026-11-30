@@ -57,3 +57,12 @@ Path(sys.argv[1]).with_name('rx_reserve_methods.inc').write_text(runtime[runtime
 control = Path('src/kext/Ath10kUserClient.cpp').read_text()
 Path(sys.argv[1]).with_name('control_method.inc').write_text(control[control.index('IOReturn Ath10kPCIDevice::controlAction('):])
 Path(sys.argv[1]).with_name('recovery_methods.inc').write_text(control[control.index('bool Ath10kPCIDevice::requestDeviceRestart('):control.index('void Ath10kPCIDevice::closeControl(')])
+# CE4 sleep/wake fallback must be exercised from the real production allocator
+# and effective per-instance ring configuration, not a test reimplementation.
+start=s.index('bool Ath10kPCIDevice::allocateCERings()')
+end=s.index('bool Ath10kPCIDevice::verifyOneCEProgrammed(',start)
+Path(sys.argv[1]).with_name('ce4_ring_methods.inc').write_text(s[start:end])
+h=Path('src/kext/Ath10kPCIDevice.hpp').read_text()
+start=h.index('    Ath10k::CEHostConfig ceHostConfig(')
+end=h.index('    bool validateCE0PostResetProgramming(',start)
+Path(sys.argv[1]).with_name('ce4_effective_config.inc').write_text(h[start:end])

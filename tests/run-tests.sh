@@ -33,6 +33,9 @@ fi
 ASAN_OPTIONS=detect_leaks=0 "$test_tmp_dir/framing"
 echo 'BMI framing tests passed (ASan/UBSan).'
 python3 tests/extract-production.py "$test_tmp_dir/driver_methods.inc"
+"${CXX:-c++}" -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$test_tmp_dir" -Isrc/kext tests/test_ce4_ring_fallback.cpp -o "$test_tmp_dir/ce4-ring"
+ASAN_OPTIONS=detect_leaks=0 "$test_tmp_dir/ce4-ring"
 "${CXX:-c++}" -std=c++17 "${ATH10K_HOST_TEST_OPT:--O2}" -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I"$test_tmp_dir" -Isrc/kext tests/test_wake.cpp -o "$test_tmp_dir/wake"
 ASAN_OPTIONS=detect_leaks=0 "$test_tmp_dir/wake"

@@ -79,7 +79,7 @@ bool Ath10kPCIDevice::start(IOService *provider)
     if(auto *timeout=OSDynamicCast(OSNumber,getProperty("Ath10kBeaconTimeoutMs"))){
         const UInt32 value=timeout->unsigned32BitValue();_connection.beaconTimeoutMs=value>=10000 && value<=120000?value:30000;
     }
-    IOLog("Ath10kMac: start v0.0.93 (STA HT/VHT, secure RX and Ethernet traffic)\n");
+    IOLog("Ath10kMac: start v0.0.94 (STA HT/VHT, secure RX and Ethernet traffic)\n");
 
     if (!super::start(provider)) {
         IOLog("Ath10kMac: super::start failed\n");
@@ -124,7 +124,7 @@ bool Ath10kPCIDevice::start(IOService *provider)
     validateRegisterLayer();
     dumpHardwareCandidates();
 
-    // 0.0.93 probes for a device-specific IOMapper, but a null result is valid
+    // 0.0.94 probes for a device-specific IOMapper, but a null result is valid
     // on systems without an iommu-parent. IODMACommand::kMapped is still used
     // with the default/null mapper path, and all potentially double-buffered
     // memory is explicitly synchronized around DMA ownership changes.
@@ -682,7 +682,7 @@ bool Ath10kPCIDevice::startRuntimeCEIRQ()
 
     _runtimeStatus = "runtime-rx-arm-failed";
     const UInt32 ce = Ath10k::kBMICENumToHost;
-    const UInt32 entries = Ath10k::kCEHostConfig[ce].dstEntries;
+    const UInt32 entries = ceHostConfig(ce).dstEntries;
     Ath10k::CESnapshot snapshot{};
     if (!Ath10k::readCESnapshot(_regs, ce, snapshot) ||
         !validateBMIPipeStructure(ce, snapshot) ||
@@ -1239,7 +1239,7 @@ void Ath10kPCIDevice::publishWMIRuntimeProperties()
 bool Ath10kPCIDevice::htcRepostRuntimeReceive()
 {
     const UInt32 ce = Ath10k::kBMICENumToHost;
-    const UInt32 entries = Ath10k::kCEHostConfig[ce].dstEntries;
+    const UInt32 entries = ceHostConfig(ce).dstEntries;
     if (!_runtimeActive || !_runtimeCE1Armed || !_htcReadyBuffer.allocated() ||
         !_ceDstRings[ce].allocated() || entries == 0 ||
         _runtimeRxSlot >= entries || _runtimeRxNext >= entries)
@@ -1302,8 +1302,8 @@ bool Ath10kPCIDevice::htcSubmitControlFrame(const UInt8 *request,
 {
     const UInt32 txCE = Ath10k::kBMICENumToTarget;
     const UInt32 rxCE = Ath10k::kBMICENumToHost;
-    const UInt32 txEntries = Ath10k::kCEHostConfig[txCE].srcEntries;
-    const UInt32 rxEntries = Ath10k::kCEHostConfig[rxCE].dstEntries;
+    const UInt32 txEntries = ceHostConfig(txCE).srcEntries;
+    const UInt32 rxEntries = ceHostConfig(rxCE).dstEntries;
     const UInt32 responseCapacity = responseBytes;
     responseBytes = 0;
     _htcStatus = "control-prerequisite-mismatch";
@@ -1657,7 +1657,7 @@ bool Ath10kPCIDevice::runWMIBootstrap()
 
     // Bounded bootstrap: a single CE2 descriptor, polled with interrupts masked.
     // Handle AVAILABLE before READY, then reset; no unserviced live WMI runtime.
-    const UInt32 ce = 2, entries = Ath10k::kCEHostConfig[ce].dstEntries;
+    const UInt32 ce = 2, entries = ceHostConfig(ce).dstEntries;
     const UInt32 base = Ath10k::ceBaseAddress(ce);
     _wmi.status = "wmi-rx-allocation-failed";
     if (!_wmiRxBuffer.allocated() &&
@@ -1772,7 +1772,7 @@ bool Ath10kPCIDevice::runWMIBootstrap()
 bool Ath10kPCIDevice::repostWMIBuffer()
 {
     const char *priorStatus=_wmi.status;
-    const UInt32 ce=2, entries=Ath10k::kCEHostConfig[ce].dstEntries;
+    const UInt32 ce=2, entries=ceHostConfig(ce).dstEntries;
     _wmi.status="wmi-repost-state-invalid";
     Ath10k::CESnapshot snap{};
     if (!_wmi.rxOwned || _wmi.slot>=entries || _wmi.next>=entries ||
@@ -1826,7 +1826,7 @@ bool Ath10kPCIDevice::runWMIInit()
         static_cast<const UInt8 *>(_wmiTxBuffer.virtualAddress())+76);
     IOLog("Ath10kMac: WMI INIT RF chains=%u requested-tx-mask=0x%x requested-rx-mask=0x%x source=SERVICE_READY\n",
           _wmi.rfChains,_wmiInit.requestedChainMask,_wmiInit.requestedChainMask);
-    const UInt32 ce=3, entries=Ath10k::kCEHostConfig[ce].srcEntries;
+    const UInt32 ce=3, entries=ceHostConfig(ce).srcEntries;
     Ath10k::CESnapshot snap{};_wmiInit.status="wmi-init-ce3-state";
     if (!Ath10k::readCESnapshot(_regs,ce,snap) || !validateBMIPipeStructure(ce,snap) ||
         snap.srcWriteIndex>=entries || snap.currentSrcRead!=snap.srcWriteIndex) return false;
@@ -1866,7 +1866,7 @@ bool Ath10kPCIDevice::runWMIInit()
              !(_wmiInit.ready && _wmiInit.creditReturned && _wmiInit.txConsumed);++rxCE) {
             const UInt32 slot=rxCE==1?_runtimeRxSlot:_wmi.slot;
             auto *rxRing=reinterpret_cast<Ath10k::CEDescriptor32 *>(_ceDstRings[rxCE].virtualAddress());
-            if (slot>=Ath10k::kCEHostConfig[rxCE].dstEntries || !_ceDstRings[rxCE].syncFromDevice()) return false;
+            if (slot>=ceHostConfig(rxCE).dstEntries || !_ceDstRings[rxCE].syncFromDevice()) return false;
             auto *desc=&rxRing[slot];const UInt32 bytes=desc->nbytes;
             if (!bytes) continue;
             auto &buffer=rxCE==1?_htcReadyBuffer:_wmiRxBuffer;
@@ -1928,7 +1928,7 @@ const char *Ath10kPCIDevice::serviceWMIEcho(UInt64 nowMs)
             _htcWMIControl.maxMessageSize<12 || _wmi.credits.outstanding ||
             !_wmiTxBuffer.allocated() || !_ceSrcRings[3].allocated()) return _wmiEcho.status;
         Ath10k::CESnapshot snap{};
-        const UInt32 entries=Ath10k::kCEHostConfig[3].srcEntries;
+        const UInt32 entries=ceHostConfig(3).srcEntries;
         _wmiEcho.status="wmi-echo-ce3-state";
         if (!Ath10k::readCESnapshot(_regs,3,snap) || !validateBMIPipeStructure(3,snap) ||
             snap.srcWriteIndex>=entries || snap.currentSrcRead!=snap.srcWriteIndex ||
@@ -2026,7 +2026,7 @@ const char *Ath10kPCIDevice::serviceRxSetup(UInt64 nowMs)
             if(!_httRxPool.syncForDevice() || !_httRxRing.syncForDevice() || !_httRxIndex.syncForDevice())return "htt-rx-sync";
         }
         Ath10k::CESnapshot snap{};
-        const UInt32 entries=Ath10k::kCEHostConfig[ce].srcEntries;
+        const UInt32 entries=ceHostConfig(ce).srcEntries;
         if(!_ceSrcRings[ce].allocated() || !Ath10k::readCESnapshot(_regs,ce,snap) ||
            !validateBMIPipeStructure(ce,snap) || snap.srcWriteIndex>=entries ||
            snap.srcWriteIndex!=snap.currentSrcRead ||
@@ -2288,7 +2288,7 @@ const char *Ath10kPCIDevice::serviceWMIVdevCreate(UInt64 nowMs)
             _htcWMIControl.maxMessageSize<28 || _wmi.credits.outstanding ||
             !_wmiTxBuffer.allocated() || !_ceSrcRings[3].allocated()) return state.status;
         Ath10k::CESnapshot snap{};
-        const UInt32 entries=Ath10k::kCEHostConfig[3].srcEntries;
+        const UInt32 entries=ceHostConfig(3).srcEntries;
         state.status="vdev-create-ce3-state";
         if (!Ath10k::readCESnapshot(_regs,3,snap) || !validateBMIPipeStructure(3,snap) ||
             snap.srcWriteIndex>=entries || snap.currentSrcRead!=snap.srcWriteIndex ||
@@ -2359,7 +2359,7 @@ const char *Ath10kPCIDevice::serviceWMIRadio(UInt64 nowMs, UInt32 index)
             _htcWMIControl.maxMessageSize<Ath10k::kWMIRegdomainFrameBytes-8 || _wmi.credits.outstanding ||
             !_wmiTxBuffer.allocated() || !_ceSrcRings[3].allocated()) return state.status;
         Ath10k::CESnapshot snap{};
-        const UInt32 entries=Ath10k::kCEHostConfig[3].srcEntries;
+        const UInt32 entries=ceHostConfig(3).srcEntries;
         state.status="radio-ce3-state";
         if (!Ath10k::readCESnapshot(_regs,3,snap) || !validateBMIPipeStructure(3,snap) ||
             snap.srcWriteIndex>=entries || snap.currentSrcRead!=snap.srcWriteIndex ||
@@ -2424,7 +2424,7 @@ const char *Ath10kPCIDevice::serviceWMIScanChannels(UInt64 nowMs)
             _htcWMIControl.maxMessageSize<Ath10k::kWMIScanChannelsFrameBytes-8 || _wmi.credits.outstanding ||
             !_wmiTxBuffer.allocated() || !_ceSrcRings[3].allocated()) return state.status;
         Ath10k::CESnapshot snap{};
-        const UInt32 entries=Ath10k::kCEHostConfig[3].srcEntries;
+        const UInt32 entries=ceHostConfig(3).srcEntries;
         state.status="scan-channels-ce3-state";
         if (!Ath10k::readCESnapshot(_regs,3,snap) || !validateBMIPipeStructure(3,snap) ||
             snap.srcWriteIndex>=entries || snap.currentSrcRead!=snap.srcWriteIndex ||
@@ -2486,7 +2486,7 @@ const char *Ath10kPCIDevice::serviceWMIScan(UInt64 nowMs)
             _htcWMIControl.maxMessageSize<Ath10k::kWMIScanFrameBytes-8 || _wmi.credits.outstanding ||
             !_wmiTxBuffer.allocated() || !_ceSrcRings[3].allocated()) return state.status;
         Ath10k::CESnapshot snap{};
-        const UInt32 entries=Ath10k::kCEHostConfig[3].srcEntries;
+        const UInt32 entries=ceHostConfig(3).srcEntries;
         state.status="scan-ce3-state";
         if (!Ath10k::readCESnapshot(_regs,3,snap) || !validateBMIPipeStructure(3,snap) ||
             snap.srcWriteIndex>=entries || snap.currentSrcRead!=snap.srcWriteIndex ||
@@ -2526,7 +2526,7 @@ const char *Ath10kPCIDevice::serviceWMIScan(UInt64 nowMs)
     if(state.txConsumed && state.creditReturned && !state.stopSubmitted)state.txOwned=false;
     if(state.cancelRequested && state.txConsumed && state.creditReturned && !state.terminal){
         if(!state.stopSubmitted){
-            Ath10k::CESnapshot snap{};const UInt32 entries=Ath10k::kCEHostConfig[3].srcEntries;
+            Ath10k::CESnapshot snap{};const UInt32 entries=ceHostConfig(3).srcEntries;
             if(_connection.wmiOwned || !Ath10k::readCESnapshot(_regs,3,snap) || snap.currentSrcRead!=snap.srcWriteIndex)return nullptr;
             if(!Ath10k::buildWMIStopScan(static_cast<UInt8 *>(_wmiTxBuffer.virtualAddress()),static_cast<UInt32>(_wmiTxBuffer.length()),_htcWMIControl.endpoint,state.id,static_cast<UInt8>(_connection.wmiSequence++)))return "scan-stop-build";
             state.stopSlot=snap.srcWriteIndex;state.stopNext=Ath10k::ceRingNext(snap.srcWriteIndex,entries);
@@ -2576,7 +2576,7 @@ const char *Ath10kPCIDevice::drainWMIRuntime()
             const UInt32 slot=ce==1?_runtimeRxSlot:_wmi.slot;
             auto &buffer=ce==1?_htcReadyBuffer:_wmiRxBuffer;
             if (!buffer.allocated() || !_ceDstRings[ce].allocated() ||
-                slot>=Ath10k::kCEHostConfig[ce].dstEntries ||
+                slot>=ceHostConfig(ce).dstEntries ||
                 !_ceDstRings[ce].syncFromDevice()) return "runtime-rx-ring";
             auto *ring=reinterpret_cast<Ath10k::CEDescriptor32 *>(_ceDstRings[ce].virtualAddress());
             const UInt32 bytes=ring[slot].nbytes;
@@ -2691,7 +2691,7 @@ void Ath10kPCIDevice::validateRegisterLayer()
     IOLog("Ath10kMac: MMIO layer attached=%s length=0x%llx\n",
           _regs.attached() ? "yes" : "no",
           (unsigned long long)_regs.length());
-    IOLog("Ath10kMac: MMIO policy=QCA6174 Host Interest + board/OTP/WLAN + BMI_DONE + HTC READY + Phase 3 HTC services in 0.0.93\n");
+    IOLog("Ath10kMac: MMIO policy=QCA6174 Host Interest + board/OTP/WLAN + BMI_DONE + HTC READY + Phase 3 HTC services in 0.0.94\n");
 
     if (!_regs.valid32(0))
         IOLog("Ath10kMac: ERROR BAR0 cannot satisfy even a 32-bit MMIO access\n");
@@ -3088,7 +3088,7 @@ bool Ath10kPCIDevice::coldResetTarget()
     }
 
     // Do not issue a target MMIO read here. Linux's cold-reset path also
-    // returns after the second delay; 0.0.93 verifies the released bit only
+    // returns after the second delay; 0.0.94 verifies the released bit only
     // after reacquiring target wake in probeTarget().
     _coldResetSucceeded = true;
     IOLog("Ath10kMac: cold reset pulse COMPLETE; post-reset readback deferred until wake reacquire\n");
@@ -3241,7 +3241,7 @@ bool Ath10kPCIDevice::maskTargetIRQsForWarmReset()
 {
     bool ok = true;
     for (UInt32 ceId = 0; ceId < Ath10k::kCECount; ++ceId) {
-        const auto &cfg = Ath10k::kCEHostConfig[ceId];
+        const auto &cfg = ceHostConfig(ceId);
         if (cfg.poll)
             continue; // Linux ath10k_ce_disable_interrupt() skips polling CEs.
 
@@ -3376,7 +3376,7 @@ bool Ath10kPCIDevice::verifyCopyEnginePipe(UInt32 ceId,
 {
     if (ceId >= Ath10k::kCECount || !snap.valid)
         return false;
-    const auto &cfg = Ath10k::kCEHostConfig[ceId];
+    const auto &cfg = ceHostConfig(ceId);
     bool ok = true;
     if (!cfg.poll) {
         ok &= (snap.hostIE & Ath10k::kCEHostInterruptMask) == 0;
@@ -3406,7 +3406,7 @@ bool Ath10kPCIDevice::initOneCopyEnginePipe(UInt32 ceId, const char *stage)
 {
     if (ceId >= Ath10k::kCECount)
         return false;
-    const auto &cfg = Ath10k::kCEHostConfig[ceId];
+    const auto &cfg = ceHostConfig(ceId);
     if (cfg.srcEntries == 0 && cfg.dstEntries == 0) {
         IOLog("Ath10kMac: CE%u init %s no host ring (%s)\n",
               ceId, stage ? stage : "pass", cfg.role);
@@ -3484,7 +3484,7 @@ bool Ath10kPCIDevice::initCopyEnginePipes(const char *stage)
           stage ? stage : "pass", Ath10k::kCEDiagTransferLimit);
 
     for (UInt32 ceId = 0; ceId < Ath10k::kCECount; ++ceId) {
-        const auto &cfg = Ath10k::kCEHostConfig[ceId];
+        const auto &cfg = ceHostConfig(ceId);
         if (cfg.srcEntries != 0 || cfg.dstEntries != 0)
             ++configured;
         if (!initOneCopyEnginePipe(ceId, stage)) {
@@ -3511,7 +3511,7 @@ bool Ath10kPCIDevice::deinitOneCopyEnginePipe(UInt32 ceId)
 {
     if (ceId >= Ath10k::kCECount)
         return false;
-    const auto &cfg = Ath10k::kCEHostConfig[ceId];
+    const auto &cfg = ceHostConfig(ceId);
     const UInt32 base = Ath10k::ceBaseAddress(ceId);
     bool ok = true;
 
@@ -3555,7 +3555,7 @@ bool Ath10kPCIDevice::deinitCopyEnginePipes(const char *stage)
     bool allOk = true;
     IOLog("Ath10kMac: CE deinit_pipes begin stage=%s\n", stage ? stage : "cleanup");
     for (UInt32 ceId = 0; ceId < Ath10k::kCECount; ++ceId) {
-        const auto &cfg = Ath10k::kCEHostConfig[ceId];
+        const auto &cfg = ceHostConfig(ceId);
         if (cfg.srcEntries == 0 && cfg.dstEntries == 0)
             continue;
         ++configured;
@@ -3621,8 +3621,8 @@ bool Ath10kPCIDevice::ce7DiagnosticRead(UInt32 targetAddress,
         return false;
     }
 
-    const UInt32 srcEntries = Ath10k::kCEHostConfig[kDiagCE].srcEntries;
-    const UInt32 dstEntries = Ath10k::kCEHostConfig[kDiagCE].dstEntries;
+    const UInt32 srcEntries = ceHostConfig(kDiagCE).srcEntries;
+    const UInt32 dstEntries = ceHostConfig(kDiagCE).dstEntries;
     if (before.srcWriteIndex >= srcEntries || before.currentSrcRead >= srcEntries ||
         before.dstWriteIndex >= dstEntries || before.currentDstRead >= dstEntries ||
         before.srcWriteIndex != before.currentSrcRead ||
@@ -3886,8 +3886,8 @@ bool Ath10kPCIDevice::ce7DiagnosticWrite(UInt32 targetAddress,
         return false;
     }
 
-    const UInt32 srcEntries = Ath10k::kCEHostConfig[kDiagCE].srcEntries;
-    const UInt32 dstEntries = Ath10k::kCEHostConfig[kDiagCE].dstEntries;
+    const UInt32 srcEntries = ceHostConfig(kDiagCE).srcEntries;
+    const UInt32 dstEntries = ceHostConfig(kDiagCE).dstEntries;
     if (before.srcWriteIndex >= srcEntries || before.currentSrcRead >= srcEntries ||
         before.dstWriteIndex >= dstEntries || before.currentDstRead >= dstEntries ||
         before.srcWriteIndex != before.currentSrcRead ||
@@ -4109,7 +4109,7 @@ bool Ath10kPCIDevice::runCE7DiagnosticReadTest()
         return false;
     }
 
-    // One reusable DMA buffer. 0.0.93 accepts a null device mapper and relies
+    // One reusable DMA buffer. 0.0.94 accepts a null device mapper and relies
     // on IODMACommand::kMapped plus explicit synchronize() calls so internal
     // double-buffering remains coherent with CPU-visible memory.
     if (!_dmaMapperReady) {
@@ -4538,7 +4538,7 @@ bool Ath10kPCIDevice::validateBMIPipeStructure(UInt32 ceId,
     if (ceId >= Ath10k::kCECount || !snap.valid)
         return false;
 
-    const auto &cfg = Ath10k::kCEHostConfig[ceId];
+    const auto &cfg = ceHostConfig(ceId);
     bool ok = true;
 
     if (cfg.srcEntries != 0) {
@@ -4642,8 +4642,8 @@ bool Ath10kPCIDevice::bmiExchange(const void *request, UInt32 requestLength,
               "continuing because DMA-critical structure is intact (Linux-parity policy)\n");
     }
 
-    const UInt32 txEntries = Ath10k::kCEHostConfig[txCE].srcEntries;
-    const UInt32 rxEntries = Ath10k::kCEHostConfig[rxCE].dstEntries;
+    const UInt32 txEntries = ceHostConfig(txCE).srcEntries;
+    const UInt32 rxEntries = ceHostConfig(rxCE).dstEntries;
     if (txBefore.srcWriteIndex >= txEntries || txBefore.currentSrcRead >= txEntries ||
         rxBefore.dstWriteIndex >= rxEntries || rxBefore.currentDstRead >= rxEntries ||
         txBefore.srcWriteIndex != txBefore.currentSrcRead ||
@@ -5257,7 +5257,7 @@ bool Ath10kPCIDevice::bmiSendOnly(const void *request, UInt32 requestLength)
         return false;
 
     Ath10k::CESnapshot before{};
-    const UInt32 entries = Ath10k::kCEHostConfig[ce].srcEntries;
+    const UInt32 entries = ceHostConfig(ce).srcEntries;
     if (!Ath10k::readCESnapshot(_regs, ce, before) ||
         !validateBMIPipeStructure(ce, before) ||
         before.srcWriteIndex >= entries || before.currentSrcRead >= entries ||
@@ -5968,7 +5968,7 @@ bool Ath10kPCIDevice::finishBootHostInterest()
 bool Ath10kPCIDevice::prepareHTCReadyReceive()
 {
     const UInt32 ce = Ath10k::kBMICENumToHost;
-    const UInt32 entries = Ath10k::kCEHostConfig[ce].dstEntries;
+    const UInt32 entries = ceHostConfig(ce).dstEntries;
     if (!_boot.attempted || !_boot.preDoneHIVerified || !_boot.uartDisabled ||
         _boot.rxOwned || _boot.rxPosted || _boot.bmiClosed ||
         _bmiTransferUncertain || _dmaQuarantine || !_cePipesProgrammed)
@@ -6023,7 +6023,7 @@ bool Ath10kPCIDevice::prepareHTCReadyReceive()
 bool Ath10kPCIDevice::waitForHTCReady()
 {
     const UInt32 ce = Ath10k::kBMICENumToHost;
-    const UInt32 entries = Ath10k::kCEHostConfig[ce].dstEntries;
+    const UInt32 entries = ceHostConfig(ce).dstEntries;
     if (!_boot.doneSent || !_boot.bmiClosed || !_boot.rxPosted || !_boot.rxOwned ||
         _boot.rxCompleted || _boot.rxSlot >= entries || !_htcReadyBuffer.allocated())
         return false;
@@ -6448,7 +6448,7 @@ bool Ath10kPCIDevice::probeTarget()
             UInt32 verified = 0;
             UInt32 configured = 0;
             for (UInt32 ceId = 0; ceId < Ath10k::kCECount; ++ceId) {
-                const auto &cfg = Ath10k::kCEHostConfig[ceId];
+                const auto &cfg = ceHostConfig(ceId);
                 if (cfg.srcEntries == 0 && cfg.dstEntries == 0)
                     continue;
                 ++configured;
@@ -6602,14 +6602,14 @@ bool Ath10kPCIDevice::probeTarget()
         IOLog("Ath10kMac: WMI bootstrap status=%s service-ready=%s safe-reset=%s; inspect WMIRuntimeActive for live receiver\n",
               _wmi.status, _wmi.serviceReady ? "yes" : "no", quiesceOk ? "yes" : "no");
     else if (runtimeOk)
-        IOLog("Ath10kMac: NOTE 0.0.93 Phase 3 step 2 active: HTC reserved control, WMI_CONTROL and HTT_DATA endpoints connected; SETUP_COMPLETE deferred until CE2/WMI RX; data TX disabled\n");
+        IOLog("Ath10kMac: NOTE 0.0.94 Phase 3 step 2 active: HTC reserved control, WMI_CONTROL and HTT_DATA endpoints connected; SETUP_COMPLETE deferred until CE2/WMI RX; data TX disabled\n");
     else if (_htcAttempted && !htcOk)
-        IOLog("Ath10kMac: NOTE 0.0.93 HTC service setup incomplete status=%s; target was safely reset=%s\n",
+        IOLog("Ath10kMac: NOTE 0.0.94 HTC service setup incomplete status=%s; target was safely reset=%s\n",
               _htcStatus, quiesceOk ? "yes" : "no");
     else if (complete)
-        IOLog("Ath10kMac: NOTE 0.0.93 received valid HTC READY then safe reset. Firmware is no longer running; HTC service setup/WMI/HTT and Wi-Fi interface are not active\n");
+        IOLog("Ath10kMac: NOTE 0.0.94 received valid HTC READY then safe reset. Firmware is no longer running; HTC service setup/WMI/HTT and Wi-Fi interface are not active\n");
     else
-        IOLog("Ath10kMac: NOTE 0.0.93 milestone incomplete; inspect Host Interest, board, OTP, WLAN, BOOT/HTC, CE/IRQ runtime and quiesce telemetry\n");
+        IOLog("Ath10kMac: NOTE 0.0.94 milestone incomplete; inspect Host Interest, board, OTP, WLAN, BOOT/HTC, CE/IRQ runtime and quiesce telemetry\n");
 
     return complete;
 }
@@ -6673,6 +6673,11 @@ bool Ath10kPCIDevice::allocateCERings()
     _ceRingAllocationSucceeded = false;
     _ceRingAllocatedCount = 0;
     _ceRingAllocatedBytes = 0;
+    _ce4RingEntries = 0;
+    _ce4RingRetryCount = 0;
+    _ce4RingFallbackUsed = false;
+    _ce4RingLastAllocationFailure = "not-attempted";
+    _ce4RingFirstAllocationFailure = "none";
     releaseCERings();
 
     if (!_dmaMapperReady) {
@@ -6687,20 +6692,52 @@ bool Ath10kPCIDevice::allocateCERings()
           _dmaMapper ? "device-bound" : "default/null");
 
     for (UInt32 ceId = 0; ceId < Ath10k::kCECount; ++ceId) {
-        const auto &cfg = Ath10k::kCEHostConfig[ceId];
+        const auto &cfg = ceHostConfig(ceId);
 
         if (cfg.srcEntries != 0) {
-            if (!_ceSrcRings[ceId].allocate(ceId, Ath10kCERingDirection::Source,
-                                           cfg.srcEntries, _dmaMapper)) {
-                IOLog("Ath10kMac: CE%u src ring allocation ERROR entries=%u\n",
-                      ceId, cfg.srcEntries);
+            bool allocated = false;
+            if (ceId == 4) {
+                // The 64 KiB CE4 ring can fail to obtain a single contiguous
+                // DMA mapping after sleep/wake. Retry progressively smaller
+                // power-of-two rings; CE hardware and TX indices MUST use the
+                // chosen size for this particular instance.
+                static constexpr UInt32 kCE4Sizes[] = {8192, 4096, 2048, 1024};
+                for (UInt32 attempt = 0; attempt < sizeof(kCE4Sizes) / sizeof(kCE4Sizes[0]); ++attempt) {
+                    const UInt32 entries = kCE4Sizes[attempt];
+                    if (_ceSrcRings[ceId].allocate(ceId, Ath10kCERingDirection::Source,
+                                                    entries, _dmaMapper)) {
+                        allocated = true;
+                        _ce4RingEntries = entries;
+                        _ce4RingFallbackUsed = attempt != 0;
+                        _ce4RingLastAllocationFailure = "none";
+                        IOLog("Ath10kMac: CE4 source ring READY entries=%u bytes=%u retries=%u fallback=%s\n",
+                              entries, entries * Ath10k::kCEDescriptorSize,
+                              _ce4RingRetryCount, _ce4RingFallbackUsed ? "yes" : "no");
+                        break;
+                    }
+                    _ce4RingLastAllocationFailure = _ceSrcRings[ceId].lastAllocationFailure();
+                    if (attempt == 0)
+                        _ce4RingFirstAllocationFailure = _ce4RingLastAllocationFailure;
+                    IOLog("Ath10kMac: CE4 source ring allocation failed entries=%u bytes=%u stage=%s\n",
+                          entries, entries * Ath10k::kCEDescriptorSize,
+                          _ce4RingLastAllocationFailure);
+                    if (attempt + 1 < sizeof(kCE4Sizes) / sizeof(kCE4Sizes[0]))
+                        ++_ce4RingRetryCount;
+                }
+            } else {
+                allocated = _ceSrcRings[ceId].allocate(ceId, Ath10kCERingDirection::Source,
+                                                      cfg.srcEntries, _dmaMapper);
+            }
+            if (!allocated) {
+                IOLog("Ath10kMac: CE%u src ring allocation ERROR entries=%u stage=%s\n",
+                      ceId, cfg.srcEntries, _ceSrcRings[ceId].lastAllocationFailure());
                 releaseCERings();
                 return false;
             }
             ++_ceRingAllocatedCount;
             _ceRingAllocatedBytes += _ceSrcRings[ceId].bytes();
             IOLog("Ath10kMac: CE%u src ring allocated entries=%u bytes=0x%llx physical=0x%llx iovm=0x%08x role=%s\n",
-                  ceId, cfg.srcEntries,
+                  ceId, _ceSrcRings[ceId].entries(),
                   (unsigned long long)_ceSrcRings[ceId].bytes(),
                   (unsigned long long)_ceSrcRings[ceId].physicalAddress(),
                   _ceSrcRings[ceId].dmaAddress32(), cfg.role);
@@ -6746,7 +6783,7 @@ bool Ath10kPCIDevice::verifyOneCEProgrammed(UInt32 ceId,
     if (ceId >= Ath10k::kCECount || !snapshot.valid)
         return false;
 
-    const auto &cfg = Ath10k::kCEHostConfig[ceId];
+    const auto &cfg = ceHostConfig(ceId);
     bool ok = snapshot.hostIE == 0 && snapshot.miscIE == 0;
 
     if (cfg.srcEntries != 0) {
@@ -6773,7 +6810,7 @@ bool Ath10kPCIDevice::verifyOneCERestored(UInt32 ceId,
     if (ceId >= Ath10k::kCECount || !baseline.valid || !restored.valid)
         return false;
 
-    const auto &cfg = Ath10k::kCEHostConfig[ceId];
+    const auto &cfg = ceHostConfig(ceId);
     bool ok = restored.hostIE == baseline.hostIE &&
               restored.miscIE == baseline.miscIE;
 
@@ -6799,7 +6836,7 @@ bool Ath10kPCIDevice::restoreOneCE(UInt32 ceId,
         return false;
 
     const UInt32 base = Ath10k::ceBaseAddress(ceId);
-    const auto &cfg = Ath10k::kCEHostConfig[ceId];
+    const auto &cfg = ceHostConfig(ceId);
     bool ok = true;
 
     // Remove producer visibility first, then remove the ring mapping. Current
@@ -6829,7 +6866,7 @@ bool Ath10kPCIDevice::programAndVerifyOneCE(UInt32 ceId)
     if (ceId >= Ath10k::kCECount)
         return false;
 
-    const auto &cfg = Ath10k::kCEHostConfig[ceId];
+    const auto &cfg = ceHostConfig(ceId);
     if (cfg.srcEntries == 0 && cfg.dstEntries == 0)
         return true;
 
@@ -7065,7 +7102,7 @@ void Ath10kPCIDevice::publishDiagnosticProperties()
     setProperty("Ath10kOTPMilestoneSucceeded", _otpDownloadSucceeded && _otpExecuteSucceeded &&
                 _otpResultAccepted && (_bmiQuiesceSucceeded || _runtimeActive) && !_dmaQuarantine);
     setProperty("Ath10kBMIDoneSent", _boot.doneSent);
-    setProperty("Ath10kDriverVersion", "0.0.93");
+    setProperty("Ath10kDriverVersion", "0.0.94");
     setProperty("Ath10kHTCAttempted", _htcAttempted);
     setProperty("Ath10kWMIInitStatus",_wmiInit.status);
     setProperty("Ath10kWMIInitSubmitted",_wmiInit.submitted);
@@ -7268,6 +7305,11 @@ void Ath10kPCIDevice::publishDiagnosticProperties()
     setProperty("Ath10kCERingAllocationSucceeded", _ceRingAllocationSucceeded);
     setProperty("Ath10kCERingsAllocated", (UInt64)_ceRingAllocatedCount, 32);
     setProperty("Ath10kCERingAllocatedBytes", (UInt64)_ceRingAllocatedBytes, 64);
+    setProperty("Ath10kCE4RingSelectedEntries", (UInt64)_ce4RingEntries, 32);
+    setProperty("Ath10kCE4RingRetryCount", (UInt64)_ce4RingRetryCount, 32);
+    setProperty("Ath10kCE4RingFallbackUsed", _ce4RingFallbackUsed);
+    setProperty("Ath10kCE4RingLastAllocationFailure", _ce4RingLastAllocationFailure);
+    setProperty("Ath10kCE4RingFirstAllocationFailure", _ce4RingFirstAllocationFailure);
     setProperty("Ath10kCERingProgramAttempted", _ceRingProgramAttempted);
     setProperty("Ath10kCERingProgramSucceeded", _ceRingProgramSucceeded);
     setProperty("Ath10kCERingRestoreSucceeded", _ceRingRestoreSucceeded);

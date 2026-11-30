@@ -22,7 +22,7 @@ public:
     bool allocate(UInt64 size, UInt64 alignment, IOMapper *mapper = nullptr, Role role = Role::Ring)
     {
         release();
-
+        _lastAllocationFailure = "invalid-size-or-alignment";
         if (size == 0 || alignment == 0 || (alignment & (alignment - 1)) != 0)
             return false;
 
@@ -37,12 +37,15 @@ public:
             size,
             physicalMask);
 
-        if (!_descriptor)
+        if (!_descriptor) {
+            _lastAllocationFailure = "contiguous-physical-allocation";
             return false;
+        }
 
         if (_descriptor->prepare() != kIOReturnSuccess) {
             _descriptor->release();
             _descriptor = nullptr;
+            _lastAllocationFailure = "memory-descriptor-prepare";
             return false;
         }
         _prepared = true;
@@ -62,11 +65,13 @@ public:
             nullptr);
         if (!_command) {
             release();
+            _lastAllocationFailure = "dma-command-create";
             return false;
         }
 
         if (_command->setMemoryDescriptor(_descriptor) != kIOReturnSuccess) {
             release();
+            _lastAllocationFailure = "dma-command-set-descriptor";
             return false;
         }
         _commandHasDescriptor = true;
@@ -77,6 +82,7 @@ public:
         if (_command->gen64IOVMSegments(&offset, &segment, &numSegments) != kIOReturnSuccess ||
             numSegments != 1) {
             release();
+            _lastAllocationFailure = "dma-command-generate-segment";
             return false;
         }
 
@@ -92,6 +98,7 @@ public:
         if (!_virtual || _dmaAddress == 0 || _dmaAddress > 0xffffffffULL ||
             _segmentLength < size || (_dmaAddress & (alignment - 1ULL)) != 0) {
             release();
+            _lastAllocationFailure = "invalid-32bit-dma-segment";
             return false;
         }
 
@@ -103,8 +110,10 @@ public:
         OSSynchronizeIO();
         if (!syncForDevice()) {
             release();
+            _lastAllocationFailure = "dma-initial-sync";
             return false;
         }
+        _lastAllocationFailure = "none";
         return true;
     }
 
@@ -180,6 +189,7 @@ public:
     UInt32 syncInCount() const { return _syncInCount; }
     IOReturn lastSyncOut() const { return _lastSyncOut; }
     IOReturn lastSyncIn() const { return _lastSyncIn; }
+    const char *lastAllocationFailure() const { return _lastAllocationFailure; }
 
 private:
     IOBufferMemoryDescriptor *_descriptor = nullptr;
@@ -199,4 +209,5 @@ private:
     UInt32 _syncInCount = 0;
     IOReturn _lastSyncOut = kIOReturnNotReady;
     IOReturn _lastSyncIn = kIOReturnNotReady;
+    const char *_lastAllocationFailure = "not-attempted";
 };

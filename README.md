@@ -6,6 +6,8 @@
 
 Ath10kMac é uma extensão de kernel (kext) para macOS, criada para as placas Wi-Fi **Qualcomm Atheros QCA6174 e QCA9377**. O driver foi desenvolvido em C++/IOKit, usando o **ath10k do Linux** como referência para os protocolos, a inicialização do hardware e a comunicação com o firmware.
 
+**Versão 0.0.94 (teste de recuperação):** o CE4 passa a tentar um anel de 8.192 descritores e, se falhar a alocação DMA, recua para 4.096, 2.048 e 1.024. O tamanho escolhido é aplicado à programação do CE e aos índices de TX. A correção passou em testes simulados, mas **a retomada após o repouso ainda depende de teste no hardware QCA6174/QCA9377**. Esta versão não deve ser tratada como estável antes da validação.
+
 **A QCA6174 foi confirmada funcional no notebook testado com a versão 0.0.92, incluindo o retorno do repouso. A versão 0.0.93 adiciona seleção automática de board; esta atualização e o funcionamento completo da QCA9377 ainda precisam de validação em hardware.**
 
 ### Compatibilidade
@@ -149,6 +151,8 @@ Obrigado também a todos que contribuírem com testes, relatos de problemas e me
 ## English
 
 Ath10kMac is a kernel extension (kext) for macOS, created for **Qualcomm Atheros QCA6174 and QCA9377** Wi-Fi adapters. The driver was developed in C++/IOKit, using **Linux ath10k** as a reference for protocols, hardware initialization, and firmware communication.
+
+**Version 0.0.94 (sleep-recovery test):** CE4 now attempts its 8,192-descriptor ring first and falls back to 4,096, 2,048 or 1,024 descriptors if the DMA allocation fails. The actual chosen size is used by CE programming and TX indices. This change passed simulated regression tests, but **real sleep/wake recovery still requires QCA6174/QCA9377 hardware testing**. Do not treat this version as stable until hardware validation.
 
 **QCA6174 was confirmed functional on the tested laptop with version 0.0.92, including recovery after sleep. Version 0.0.93 adds automatic board selection; this update and full QCA9377 operation still require hardware validation.**
 

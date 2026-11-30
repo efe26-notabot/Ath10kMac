@@ -53,6 +53,7 @@ public:
     IOPhysicalAddress physicalAddress() const { return _dma.physicalAddress(); }
     bool usesExplicitMapper() const { return _dma.usesExplicitMapper(); }
     const char *mapperModeName() const { return _dma.mapperModeName(); }
+    const char *lastAllocationFailure() const { return _dma.lastAllocationFailure(); }
     void *virtualAddress() const { return _dma.virtualAddress(); }
     bool syncForDevice() { return _dma.syncForDevice(); }
     bool syncFromDevice() { return _dma.syncFromDevice(); }

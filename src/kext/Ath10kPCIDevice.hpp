@@ -243,6 +243,16 @@ private:
 
     bool allocateCERings();
     void releaseCERings();
+    // The CE4 HTT source ring may be smaller than the Linux default if a
+    // contiguous 64 KiB DMA allocation fails after PCIe wake/rematching.
+    // Keep the size private to this device instance; never change the global
+    // QCA6174 host-config table or allow descriptor indexing past the ring.
+    Ath10k::CEHostConfig ceHostConfig(UInt32 ceId) const {
+        Ath10k::CEHostConfig cfg = Ath10k::kCEHostConfig[ceId];
+        if (ceId == 4 && _ceSrcRings[4].allocated())
+            cfg.srcEntries = _ceSrcRings[4].entries();
+        return cfg;
+    }
     bool validateCE0PostResetProgramming();
     bool initCopyEnginePipes(const char *stage);
     bool initOneCopyEnginePipe(UInt32 ceId, const char *stage);
@@ -433,6 +443,11 @@ private:
     bool _ceRingAllocationSucceeded = false;
     UInt32 _ceRingAllocatedCount = 0;
     UInt64 _ceRingAllocatedBytes = 0;
+    UInt32 _ce4RingEntries = 0;
+    UInt32 _ce4RingRetryCount = 0;
+    bool _ce4RingFallbackUsed = false;
+    const char *_ce4RingLastAllocationFailure = "not-attempted";
+    const char *_ce4RingFirstAllocationFailure = "none";
     UInt32 _ceRingSyncOutCount = 0;
     UInt32 _ceRingSyncOutFailureCount = 0;
 

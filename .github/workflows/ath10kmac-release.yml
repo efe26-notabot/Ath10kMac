@@ -1,6 +1,6 @@
 # Save as .github/workflows/ath10kmac-release.yml in the kext repository.
 # The Makefile, src/, scripts/, firmware/, and Ath10kMac.kext/ must be at its root.
-# Push v0.0.93 to release the current source; future tags must match its version.
+# Push v0.0.94 to release the current source; future tags must match its version.
 # Branch pushes, pull requests, and manual branch runs produce build artifacts.
 
 name: Ath10kMac Build and Release

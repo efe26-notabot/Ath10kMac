@@ -174,6 +174,11 @@ struct FakePCI {
 using Ath10kDMABuffer=Buffer;
 class Ath10kPCIDevice {
 public:
+    // Host mocks use the baseline CE table. On macOS the production driver
+    // obtains CE4's effective entries from its actual allocated ring.
+    Ath10k::CEHostConfig ceHostConfig(UInt32 ce) const {
+        return Ath10k::kCEHostConfig[ce];
+    }
 #ifndef ATH10K_WMI_RUNTIME_TEST
     bool powerIOBlocked(){return false;}
 #endif

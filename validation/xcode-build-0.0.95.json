@@ -1,0 +1,12 @@
+{
+  "driver_version": "0.0.95",
+  "revision": "Xcode product integration and Apple lipo argument ordering",
+  "tests": 7,
+  "test_result": "passed",
+  "staging_test_mode": "real project shell phase with make/xcrun stubs",
+  "shell_syntax": "passed",
+  "workflow_YAML": "passed",
+  "runtime_sources": "byte-identical to original 0.0.95",
+  "native_Xcode_build": "not-run (Linux environment); added to GitHub Actions",
+  "previous_lipo_order_negative_regression": "passed"
+}

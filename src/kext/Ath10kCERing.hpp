@@ -54,6 +54,9 @@ public:
     bool usesExplicitMapper() const { return _dma.usesExplicitMapper(); }
     const char *mapperModeName() const { return _dma.mapperModeName(); }
     const char *lastAllocationFailure() const { return _dma.lastAllocationFailure(); }
+    const Ath10kDMABuffer::AllocationEvidence &allocationFailureEvidence() const { return _dma.allocationFailureEvidence(); }
+    UInt32 allocationAttempts() const { return _dma.allocationAttempts(); }
+    UInt64 allocationPhysicalMask() const { return _dma.allocationPhysicalMask(); }
     void *virtualAddress() const { return _dma.virtualAddress(); }
     bool syncForDevice() { return _dma.syncForDevice(); }
     bool syncFromDevice() { return _dma.syncFromDevice(); }

@@ -4,17 +4,22 @@
 
 ## Português (Brasil)
 
+## Compilação pelo Xcode (0.0.96)
+
+Abra `Ath10kMac.xcodeproj`, execute **Product → Clean Build Folder** e **Product → Build**. No grupo **Products**, use **Show in Finder** na kext. O produto do Xcode recebe o executável gerado pelo Makefile; a cópia completa também está em `build/out/Ath10kMac.kext`. A pasta `Ath10kMac.kext` na raiz é o modelo, não a saída compilada. Consulte [BUILD-FIX-0.0.95.md](BUILD-FIX-0.0.95.md).
+
+
 Ath10kMac é uma extensão de kernel (kext) para macOS, criada para as placas Wi-Fi **Qualcomm Atheros QCA6174 e QCA9377**. O driver foi desenvolvido em C++/IOKit, usando o **ath10k do Linux** como referência para os protocolos, a inicialização do hardware e a comunicação com o firmware.
 
-**Versão 0.0.94 (teste de recuperação):** o CE4 passa a tentar um anel de 8.192 descritores e, se falhar a alocação DMA, recua para 4.096, 2.048 e 1.024. O tamanho escolhido é aplicado à programação do CE e aos índices de TX. A correção passou em testes simulados, mas **a retomada após o repouso ainda depende de teste no hardware QCA6174/QCA9377**. Esta versão não deve ser tratada como estável antes da validação.
+**Versão 0.0.96 (candidata de correção do RX após repouso):** substitui o pool inicial de quase 2 MB contíguos por 1.023 buffers DMA independentes de 2 KB, usados desde a inicialização e reutilizados durante o tráfego. Mantém as correções de DMA, CE4 e compilação pelo Xcode da 0.0.95. O app recebe o motivo real quando o runtime para, e o IORegistry identifica qual alocação HTT RX falhou. **O retorno do repouso ainda precisa ser validado no notebook afetado.** Consulte [CHANGES-0.0.96.md](CHANGES-0.0.96.md).
 
-**A QCA6174 foi confirmada funcional no notebook testado com a versão 0.0.92, incluindo o retorno do repouso. A versão 0.0.93 adiciona seleção automática de board; esta atualização e o funcionamento completo da QCA9377 ainda precisam de validação em hardware.**
+**A QCA6174 foi confirmada funcional no notebook testado com a versão 0.0.92, incluindo o retorno do repouso. A seleção automática de board foi confirmada na QCA6174 na 0.0.93. Há um relato de falha intermitente após o repouso em outro notebook; a correção da 0.0.96 e o funcionamento completo da QCA9377 ainda precisam de validação em hardware.**
 
 ### Compatibilidade
 
 | Placa | Identificação PCI | Situação |
 | --- | --- | --- |
-| **QCA6174** | `168c:003e` | **Validada na 0.0.92 no notebook testado**, com conexão, tráfego em 2,4 GHz e 5 GHz e recuperação após o repouso. A seleção automática da 0.0.93 aguarda teste em hardware. |
+| **QCA6174** | `168c:003e` | **Validada na 0.0.92 no notebook testado**, com conexão, tráfego em 2,4 GHz e 5 GHz e recuperação após o repouso. Seleção automática confirmada na 0.0.93; falha intermitente após repouso em outro notebook está sob investigação na 0.0.96. |
 | **QCA9377** | `168c:0042` | **Experimental.** A 0.0.93 corrige a ausência de seleção de board Lenovo `17aa:0901`; inicialização completa, conexão e repouso ainda precisam ser confirmados. |
 
 O projeto tem como alvo o **macOS em computadores Intel (x86_64)**. Os testes atuais foram realizados no **macOS Sequoia**. A confirmação de funcionamento da QCA6174 se refere ao notebook e às redes utilizados nos testes; outras revisões de placa e configurações ainda precisam de relatos da comunidade.
@@ -150,17 +155,22 @@ Obrigado também a todos que contribuírem com testes, relatos de problemas e me
 
 ## English
 
+## Building with Xcode (0.0.96)
+
+Open `Ath10kMac.xcodeproj`, use **Product → Clean Build Folder**, then **Build**. Use **Show in Finder** on the kext under **Products**. Xcode stages the Makefile executable into its native product; the complete Makefile output is also in `build/out/Ath10kMac.kext`. The top-level source bundle is only a template. See [BUILD-FIX-0.0.95.md](BUILD-FIX-0.0.95.md).
+
+
 Ath10kMac is a kernel extension (kext) for macOS, created for **Qualcomm Atheros QCA6174 and QCA9377** Wi-Fi adapters. The driver was developed in C++/IOKit, using **Linux ath10k** as a reference for protocols, hardware initialization, and firmware communication.
 
-**Version 0.0.94 (sleep-recovery test):** CE4 now attempts its 8,192-descriptor ring first and falls back to 4,096, 2,048 or 1,024 descriptors if the DMA allocation fails. The actual chosen size is used by CE programming and TX indices. This change passed simulated regression tests, but **real sleep/wake recovery still requires QCA6174/QCA9377 hardware testing**. Do not treat this version as stable until hardware validation.
+**Version 0.0.96 (post-sleep RX fix candidate):** replaces the initial nearly 2 MB contiguous pool with 1,023 independent 2 KB DMA buffers, mapped at startup and reused during traffic. Preserves the 0.0.95 DMA, CE4 and Xcode build fixes. The app receives the actual stopped-runtime reason, and IORegistry identifies the failing HTT RX allocation. **Sleep/wake still needs validation on the affected laptop.** See [CHANGES-0.0.96.md](CHANGES-0.0.96.md).
 
-**QCA6174 was confirmed functional on the tested laptop with version 0.0.92, including recovery after sleep. Version 0.0.93 adds automatic board selection; this update and full QCA9377 operation still require hardware validation.**
+**QCA6174 was confirmed functional on the tested laptop with version 0.0.92, including recovery after sleep. Automatic board selection was confirmed on QCA6174 with 0.0.93. Intermittent failure after sleep was reported on another laptop; the 0.0.96 fix and full QCA9377 operation still require hardware validation.**
 
 ### Compatibility
 
 | Adapter | PCI ID | Status |
 | --- | --- | --- |
-| **QCA6174** | `168c:003e` | **Validated with 0.0.92 on the tested laptop**, including connection, traffic on 2.4 GHz and 5 GHz, and recovery after sleep. Automatic selection in 0.0.93 awaits hardware testing. |
+| **QCA6174** | `168c:003e` | **Validated with 0.0.92 on the tested laptop**, including connection, traffic on 2.4 GHz and 5 GHz, and recovery after sleep. Automatic selection confirmed in 0.0.93; intermittent post-sleep failure on another laptop is under investigation in 0.0.96. |
 | **QCA9377** | `168c:0042` | **Experimental.** Version 0.0.93 fixes missing board selection for Lenovo `17aa:0901`; full initialization, connection and sleep recovery still require confirmation. |
 
 The project targets **macOS on Intel computers (x86_64)**. Current testing was performed on **macOS Sequoia**. The QCA6174 results apply to the laptop and networks used for testing; other adapter revisions and configurations still need community testing reports.

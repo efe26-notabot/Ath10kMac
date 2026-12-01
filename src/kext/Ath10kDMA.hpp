@@ -19,102 +19,39 @@ class Ath10kDMABuffer
 {
 public:
     enum class Role { Ring, Payload };
+    struct AllocationEvidence {
+        const char *detail = "not-attempted";
+        UInt64 physicalMask = 0, physical = 0, address = 0;
+        UInt64 segmentLength = 0, requestedBytes = 0, endOffset = 0;
+        UInt32 segmentCount = 0;
+        IOReturn result = kIOReturnNotReady;
+    };
+
     bool allocate(UInt64 size, UInt64 alignment, IOMapper *mapper = nullptr, Role role = Role::Ring)
     {
         release();
+        _allocationAttempts = 0;
+        _lastAttempt = AllocationEvidence{};
+        _lastFailure = AllocationEvidence{};
+        _firstAllocationFailure = "none";
         _lastAllocationFailure = "invalid-size-or-alignment";
-        if (size == 0 || alignment == 0 || (alignment & (alignment - 1)) != 0)
+        if (!size || size > 0xffffffffULL || !alignment || alignment > 0xffffffffULL ||
+            (alignment & (alignment - 1)) != 0)
             return false;
 
-        // Physical memory may live above 4 GiB. IODMACommand constrains the
-        // device-visible address to 32 bits, as required by the legacy
-        // QCA6174/QCA9377 CE descriptor format.
-        const UInt64 physicalMask = 0xffffffffffffffffULL & ~(alignment - 1ULL);
-        _descriptor = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
-            kernel_task,
-            kIOMemoryPhysicallyContiguous | kIODirectionInOut |
-                (role == Role::Payload && ATH10K_PAYLOAD_CACHE ? kIOMapCopybackCache : kIOMapInhibitCache),
-            size,
-            physicalMask);
-
-        if (!_descriptor) {
-            _lastAllocationFailure = "contiguous-physical-allocation";
-            return false;
+        // Without a device mapper, an unrestricted physical allocation can
+        // require per-page bounce buffers. A CE ring still needs ONE complete
+        // DMA segment. Prefer the 32-bit physical mask on that path; preserve
+        // unrestricted backing for device-bound IOMMUs. Retry the other backing
+        // policy once, retaining the same mapper and all DMA span checks.
+        for (UInt32 attempt = 0; attempt != 2; ++attempt) {
+            const bool low32 = mapper ? attempt != 0 : attempt == 0;
+            const UInt64 mask = (low32 ? 0xffffffffULL : 0xffffffffffffffffULL) & ~(alignment - 1ULL);
+            ++_allocationAttempts;
+            if (allocateAttempt(size, alignment, mapper, role, mask)) return true;
+            if (attempt == 0) _firstAllocationFailure = _lastAllocationFailure;
         }
-
-        if (_descriptor->prepare() != kIOReturnSuccess) {
-            _descriptor->release();
-            _descriptor = nullptr;
-            _lastAllocationFailure = "memory-descriptor-prepare";
-            return false;
-        }
-        _prepared = true;
-
-        // A nullptr mapper is valid for IODMACommand. On systems where
-        // IOMapper::copyMapperForDevice() returns nullptr, kMapped may still
-        // satisfy the 32-bit restriction using the default mapping path and/or
-        // internal double-buffering. 0.0.17 continues to allow this path with explicit synchronization.
-        _command = IODMACommand::withSpecification(
-            kIODMACommandOutputHost64,
-            32,
-            0,
-            IODMACommand::kMapped,
-            0,
-            static_cast<UInt32>(alignment),
-            mapper,
-            nullptr);
-        if (!_command) {
-            release();
-            _lastAllocationFailure = "dma-command-create";
-            return false;
-        }
-
-        if (_command->setMemoryDescriptor(_descriptor) != kIOReturnSuccess) {
-            release();
-            _lastAllocationFailure = "dma-command-set-descriptor";
-            return false;
-        }
-        _commandHasDescriptor = true;
-
-        IODMACommand::Segment64 segment{};
-        UInt64 offset = 0;
-        UInt32 numSegments = 1;
-        if (_command->gen64IOVMSegments(&offset, &segment, &numSegments) != kIOReturnSuccess ||
-            numSegments != 1) {
-            release();
-            _lastAllocationFailure = "dma-command-generate-segment";
-            return false;
-        }
-
-        _virtual = _descriptor->getBytesNoCopy();
-        _physical = _descriptor->getPhysicalAddress();
-        _dmaAddress = segment.fIOVMAddr;
-        _segmentLength = segment.fLength;
-        _length = size;
-        _alignment = alignment;
-        _explicitMapper = (mapper != nullptr);
-        _cached = role == Role::Payload && ATH10K_PAYLOAD_CACHE;
-
-        if (!_virtual || _dmaAddress == 0 || _dmaAddress > 0xffffffffULL ||
-            _segmentLength < size || (_dmaAddress & (alignment - 1ULL)) != 0) {
-            release();
-            _lastAllocationFailure = "invalid-32bit-dma-segment";
-            return false;
-        }
-
-        // setMemoryDescriptor() auto-prepares the DMA command. If the command
-        // had to create an internal bounce/double buffer, that prepare may have
-        // copied the pre-zero contents. Zero the CPU-visible memory and then
-        // explicitly synchronize it to the device-visible DMA buffer.
-        bzero(_virtual, static_cast<size_t>(_length));
-        OSSynchronizeIO();
-        if (!syncForDevice()) {
-            release();
-            _lastAllocationFailure = "dma-initial-sync";
-            return false;
-        }
-        _lastAllocationFailure = "none";
-        return true;
+        return false;
     }
 
     bool syncForDevice()
@@ -190,8 +127,87 @@ public:
     IOReturn lastSyncOut() const { return _lastSyncOut; }
     IOReturn lastSyncIn() const { return _lastSyncIn; }
     const char *lastAllocationFailure() const { return _lastAllocationFailure; }
+    const char *firstAllocationFailure() const { return _firstAllocationFailure; }
+    const AllocationEvidence &allocationFailureEvidence() const { return _lastFailure; }
+    UInt32 allocationAttempts() const { return _allocationAttempts; }
+    UInt64 allocationPhysicalMask() const { return _lastAttempt.physicalMask; }
 
 private:
+    bool allocationFailed(const char *stage, const char *detail)
+    {
+        _lastAllocationFailure = stage;
+        _lastAttempt.detail = detail;
+        _lastFailure = _lastAttempt;
+        release();
+        return false;
+    }
+
+    bool allocateAttempt(UInt64 size, UInt64 alignment, IOMapper *mapper, Role role, UInt64 mask)
+    {
+        _lastAttempt = AllocationEvidence{};
+        _lastAttempt.requestedBytes = size;
+        _lastAttempt.physicalMask = mask;
+        _descriptor = IOBufferMemoryDescriptor::inTaskWithPhysicalMask(
+            kernel_task, kIOMemoryPhysicallyContiguous | kIODirectionInOut |
+                (role == Role::Payload && ATH10K_PAYLOAD_CACHE ? kIOMapCopybackCache : kIOMapInhibitCache),
+            size, mask);
+        if (!_descriptor) return allocationFailed("contiguous-physical-allocation", "descriptor-allocation");
+        _lastAttempt.result = _descriptor->prepare();
+        if (_lastAttempt.result != kIOReturnSuccess)
+            return allocationFailed("memory-descriptor-prepare", "descriptor-prepare");
+        _prepared = true;
+        _lastAttempt.physical = _descriptor->getPhysicalAddress();
+        _command = IODMACommand::withSpecification(kIODMACommandOutputHost64, 32, 0,
+            IODMACommand::kMapped, 0, static_cast<UInt32>(alignment), mapper, nullptr);
+        if (!_command) {
+            _lastAttempt.result = kIOReturnNotReady;
+            return allocationFailed("dma-command-create", "command-create");
+        }
+        _lastAttempt.result = _command->setMemoryDescriptor(_descriptor);
+        if (_lastAttempt.result != kIOReturnSuccess)
+            return allocationFailed("dma-command-set-descriptor", "command-set-descriptor");
+        _commandHasDescriptor = true;
+        IODMACommand::Segment64 segment{};
+        UInt64 offset = 0;
+        UInt32 count = 1;
+        _lastAttempt.result = _command->gen64IOVMSegments(&offset, &segment, &count);
+        _lastAttempt.address = segment.fIOVMAddr;
+        _lastAttempt.segmentLength = segment.fLength;
+        _lastAttempt.endOffset = offset;
+        _lastAttempt.segmentCount = count;
+        if (_lastAttempt.result != kIOReturnSuccess || count != 1)
+            return allocationFailed("dma-command-generate-segment", "segment-generation-or-count");
+        _virtual = _descriptor->getBytesNoCopy();
+        _physical = _lastAttempt.physical;
+        _dmaAddress = segment.fIOVMAddr;
+        _segmentLength = segment.fLength;
+        _length = size;
+        _alignment = alignment;
+        _explicitMapper = mapper != nullptr;
+        _cached = role == Role::Payload && ATH10K_PAYLOAD_CACHE;
+        const char *detail = nullptr;
+        if (!_virtual) detail = "cpu-buffer-null";
+        else if (!_dmaAddress) detail = "dma-address-zero";
+        else if (_dmaAddress > 0xffffffffULL) detail = "dma-address-above-32bit";
+        else if (size - 1 > 0xffffffffULL - _dmaAddress) detail = "dma-span-crosses-32bit";
+        else if (_segmentLength < size) detail = "dma-segment-too-short";
+        else if ((_dmaAddress & (alignment - 1ULL)) != 0) detail = "dma-address-unaligned";
+        else if (offset != size) detail = "dma-mapping-incomplete";
+        if (detail) return allocationFailed("invalid-32bit-dma-segment", detail);
+        // Retain explicit synchronization: the unrestricted fallback can still
+        // use a mapped/bounce buffer. Never program CPU physical addresses or
+        // accept/truncate an invalid device-visible mapping.
+        bzero(_virtual, static_cast<size_t>(_length));
+        OSSynchronizeIO();
+        if (!syncForDevice()) {
+            _lastAttempt.result = _lastSyncOut;
+            return allocationFailed("dma-initial-sync", "initial-sync");
+        }
+        _lastAttempt.detail = "none";
+        _lastAllocationFailure = "none";
+        return true;
+    }
+
     IOBufferMemoryDescriptor *_descriptor = nullptr;
     IODMACommand *_command = nullptr;
     bool _prepared = false;
@@ -210,4 +226,7 @@ private:
     IOReturn _lastSyncOut = kIOReturnNotReady;
     IOReturn _lastSyncIn = kIOReturnNotReady;
     const char *_lastAllocationFailure = "not-attempted";
+    const char *_firstAllocationFailure = "none";
+    UInt32 _allocationAttempts = 0;
+    AllocationEvidence _lastAttempt{}, _lastFailure{};
 };

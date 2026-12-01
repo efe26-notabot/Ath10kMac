@@ -1,6 +1,6 @@
 # Save as .github/workflows/ath10kmac-release.yml in the kext repository.
 # The Makefile, src/, scripts/, firmware/, and Ath10kMac.kext/ must be at its root.
-# Push v0.0.94 to release the current source; future tags must match its version.
+# Push v0.0.96 to release the current source; future tags must match its version.
 # Branch pushes, pull requests, and manual branch runs produce build artifacts.
 
 name: Ath10kMac Build and Release
@@ -103,6 +103,11 @@ jobs:
           CXX: /usr/bin/clang++
         run: sh tests/run-board-tests.sh
 
+      - name: Test HTT RX allocation and sleep recovery
+        env:
+          CXX: /usr/bin/clang++
+        run: sh tests/run-rx-tests.sh
+
       - name: Build and check kext symbols
         run: |
           set -euo pipefail
@@ -112,6 +117,19 @@ jobs:
           xcrun lipo build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac -verify_arch x86_64
           test "$(xcrun lipo build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac -archs)" = "x86_64"
           xcrun dwarfdump --uuid build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac
+
+      - name: Verify Xcode product contains its executable
+        run: |
+          set -euo pipefail
+          python3 -m unittest discover -s tests -p 'test_xcode_build.py' -v
+          xcodebuild -project Ath10kMac.xcodeproj -target Ath10kMac \
+            -configuration Release SYMROOT="$PWD/build/xcode-products" \
+            CODE_SIGNING_ALLOWED=NO build
+          product="build/xcode-products/Release/Ath10kMac.kext"
+          test -s "$product/Contents/MacOS/Ath10kMac"
+          plutil -lint "$product/Contents/Info.plist"
+          xcrun lipo "$product/Contents/MacOS/Ath10kMac" -verify_arch x86_64
+          cmp build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac "$product/Contents/MacOS/Ath10kMac"
 
       - name: Package kext, notices, and checksum
         env:

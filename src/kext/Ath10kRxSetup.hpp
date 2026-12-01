@@ -16,7 +16,13 @@ static constexpr UInt32 kHTTRingEntries=2048, kHTTRxPosted=1023, kHTTRxBufferByt
 static constexpr UInt32 kHTTRxBudget=64;
 static constexpr UInt32 kHTTRxDoneRetryLimit=100;
 static constexpr UInt32 kHTTSetupCookie=0xa7100044;
+struct RxAllocationState {
+    const char *status="not-attempted", *component="none", *failure="none", *detail="not-attempted";
+    UInt32 allocatedBuffers=0, bufferId=0xffffffffu, backingAttempts=0, segmentCount=0, ioReturn=0;
+    UInt64 requestedBytes=0, physicalMask=0, physical=0, address=0, segmentLength=0, endOffset=0;
+};
 struct RxSetupState {
+    RxAllocationState allocation{};
     UInt32 stage=0, txSlot=0, txNext=0, wmiNext=0, httNext=0;
     UInt32 major=0, minor=0, messages=0, lastType=0, rxDone=0;
     UInt32 pendingMPDUs=0,rxIndications=0,recycled=0,discardedMPDUs=0;

@@ -19,7 +19,7 @@
 		A10000B /* Ath10kDMA.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = src/kext/Ath10kDMA.hpp; sourceTree = "<group>"; };
 		A10000C /* Ath10kCERing.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = src/kext/Ath10kCERing.hpp; sourceTree = "<group>"; };
 		A10000D /* Ath10kBMI.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = src/kext/Ath10kBMI.hpp; sourceTree = "<group>"; };
-		A100200 /* Ath10kMac.kext */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = build/out/Ath10kMac.kext; sourceTree = "<group>"; };
+		A100200 /* Ath10kMac.kext */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = Ath10kMac.kext; sourceTree = BUILT_PRODUCTS_DIR; };
 		A10000E /* Ath10kPayload.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = src/kext/Ath10kPayload.hpp; sourceTree = "<group>"; };
         A100011 /* Ath10kNetwork.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = src/kext/Ath10kNetwork.cpp; sourceTree = "<group>"; };
         A100012 /* Ath10kConnection.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = src/kext/Ath10kConnection.hpp; sourceTree = "<group>"; };
@@ -48,14 +48,14 @@
 /* End PBXProject section */
 
 /* Begin PBXShellScriptBuildPhase section */
-		A500000 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputFileListPaths = (); inputPaths = (); name = "Build Ath10kMac via Makefile"; outputFileListPaths = (); outputPaths = ("$(SRCROOT)/build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "set -e\ncd \"$SRCROOT\"\nmake kext\n"; showEnvVarsInLog = 0; };
+		A500000 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputFileListPaths = (); inputPaths = (); name = "Build Ath10kMac via Makefile"; outputFileListPaths = (); outputPaths = ("$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "set -eu\n/bin/sh \"$SRCROOT/scripts/build-xcode.sh\"\n"; showEnvVarsInLog = 0; };
 /* End PBXShellScriptBuildPhase section */
 
 /* Begin XCBuildConfiguration section */
 		A400001 = {isa = XCBuildConfiguration; buildSettings = {MACOSX_DEPLOYMENT_TARGET = 11.0; SDKROOT = macosx;}; name = Debug; };
 		A400002 = {isa = XCBuildConfiguration; buildSettings = {MACOSX_DEPLOYMENT_TARGET = 11.0; SDKROOT = macosx;}; name = Release; };
-		A400011 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; INFOPLIST_FILE = Ath10kMac.kext/Contents/Info.plist; MACOSX_DEPLOYMENT_TARGET = 11.0; PRODUCT_BUNDLE_IDENTIFIER = br.com.jonasw8.driver.ath10kmac; PRODUCT_NAME = Ath10kMac; SKIP_INSTALL = YES;}; name = Debug; };
-		A400012 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; INFOPLIST_FILE = Ath10kMac.kext/Contents/Info.plist; MACOSX_DEPLOYMENT_TARGET = 11.0; PRODUCT_BUNDLE_IDENTIFIER = br.com.jonasw8.driver.ath10kmac; PRODUCT_NAME = Ath10kMac; SKIP_INSTALL = YES;}; name = Release; };
+		A400011 = {isa = XCBuildConfiguration; buildSettings = {ARCHS = x86_64; ONLY_ACTIVE_ARCH = NO; ENABLE_USER_SCRIPT_SANDBOXING = NO; CODE_SIGNING_ALLOWED = NO; INFOPLIST_FILE = Ath10kMac.kext/Contents/Info.plist; MACOSX_DEPLOYMENT_TARGET = 11.0; PRODUCT_BUNDLE_IDENTIFIER = br.com.jonasw8.driver.ath10kmac; PRODUCT_NAME = Ath10kMac; SKIP_INSTALL = YES;}; name = Debug; };
+		A400012 = {isa = XCBuildConfiguration; buildSettings = {ARCHS = x86_64; ONLY_ACTIVE_ARCH = NO; ENABLE_USER_SCRIPT_SANDBOXING = NO; CODE_SIGNING_ALLOWED = NO; INFOPLIST_FILE = Ath10kMac.kext/Contents/Info.plist; MACOSX_DEPLOYMENT_TARGET = 11.0; PRODUCT_BUNDLE_IDENTIFIER = br.com.jonasw8.driver.ath10kmac; PRODUCT_NAME = Ath10kMac; SKIP_INSTALL = YES;}; name = Release; };
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */

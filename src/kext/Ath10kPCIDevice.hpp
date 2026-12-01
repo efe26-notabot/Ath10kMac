@@ -28,6 +28,7 @@
 #include "Ath10kBoot.hpp"
 #include "Ath10kWMI.hpp"
 #include "Ath10kRxSetup.hpp"
+#include "Ath10kRxBuffers.hpp"
 #include "Ath10kRX.hpp"
 #include <IOKit/IOUserClient.h>
 #include "../shared/Ath10kControl.hpp"
@@ -173,11 +174,11 @@ private:
     const char *serviceRxSetup(UInt64 nowMs);
     const char *sampleHTTRxPool();
     const char *serviceHTTRx();
-    const char *serviceHTTRxOne(bool &);
+    const char *serviceHTTRxOne();
     Ath10k::RxSetupState _rxSetup{};
     Ath10k::WMIEchoState _filterEcho{};
-    Ath10kDMABuffer _httRecycled[Ath10k::kHTTRxPosted]{};
-    Ath10kDMABuffer _httTxBuffer{},_httRxIndex{},_httRxRing{},_httRxPool{};
+    Ath10kDMABuffer _httRxBuffers[Ath10k::kHTTRxPosted]{};
+    Ath10kDMABuffer _httTxBuffer{},_httRxIndex{},_httRxRing{};
     const char *serviceWMIScan(UInt64 nowMs);
     Ath10k::WMIScanState _wmiScan{};
     Ath10k::WMIBSSCache _wmiBSS{};

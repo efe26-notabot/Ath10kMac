@@ -1,0 +1,14 @@
+{
+  "version": "0.0.95",
+  "base": "0.0.94 CE4 fallback rev2",
+  "reported_failure": "invalid-32bit-dma-segment; no CE4 size selected",
+  "hypothesis": "split bounce pages without a device-bound mapper; not confirmed on affected hardware",
+  "board_regressions": "passed",
+  "full_host_suite": "passed",
+  "DMA_policy_cached_and_uncached": "passed with ASan/UBSan",
+  "production_094_vs_095_comparison": "old fails and new succeeds for all four CE4 sizes under simulated split-bounce condition",
+  "native_Xcode_build": "not run (Linux environment)",
+  "hardware_sleep_wake_validation": "pending",
+  "source_DMA_sha256": "89fd671e08ba71898d54c0c7dfbdea3a8b1446836f47931afbb43c37e9913145",
+  "base_DMA_sha256": "2d167688e6834169157ba7da025016be688cab398f59526fdb690cadda46c88b"
+}

@@ -7,13 +7,13 @@ public:
     bool badBarrier=false,holdCredit=false;
     SetupDriver(){
         _rxSetup={};
-        for(unsigned i=0;i<1023;++i){_httRecycled[i].isAllocated=false;_httRecycled[i].iovm=0x1000000+4096*i;}
+        for(unsigned i=0;i<1023;++i){_httRxBuffers[i].isAllocated=false;_httRxBuffers[i].iovm=0x1000000+4096*i;}
         _htcHTTData.connected=true;_htcHTTData.endpoint=1;
         _htcHTTData.uplinkPipe=4;_htcHTTData.downlinkPipe=1;
         _htcHTTData.maxMessageSize=256;_htcHTTData.creditFlowEnabled=false;
         _ceSrcRings[4].allocate(8192*8,8,nullptr);
         _httTxBuffer.iovm=0x200000;_httRxIndex.iovm=0x300000;
-        _httRxRing.iovm=0x400000;_httRxPool.iovm=0x500000;
+        _httRxRing.iovm=0x400000;
         auto previous=_regs.tx3Consume;
         _regs.tx3Consume=[this,previous](){
             if(!_rxSetup.attempted || _rxSetup.stage>=3){previous();return;}
@@ -48,7 +48,7 @@ public:
                 for(unsigned i=0;i<10;++i)assert(Ath10k::htcReadLE16(p+28+2*i)==offsets[i]);
                 const auto *ring=static_cast<UInt8 *>(_httRxRing.virtualAddress());
                 assert(Ath10k::wmiReadLE32(static_cast<UInt8 *>(_httRxIndex.virtualAddress()))==1023);
-                for(unsigned i=0;i<2048;++i)assert(Ath10k::wmiReadLE32(ring+4*i)==(i<1023?0x500000+2048*i:0));
+                for(unsigned i=0;i<2048;++i)assert(Ath10k::wmiReadLE32(ring+4*i)==(i<1023?0x1000000+4096*i:0));
             }else {assert(_rxSetup.stage==5 && desc->nbytes==11 && p[8]==5 && p[9]==64 && p[10]==3);}
         };
     }
@@ -64,9 +64,9 @@ int main(){
     good.deliver(2,mgmtPacket());good.tick(1260);assert(good._wmiScan.mgmtCount==1);
     good.deliver(1,{1,0,4,0,0,0,0,0,8,0,0,0});good.tick(1270);
     assert(good._rxSetup.messages==2 && good._rxSetup.lastType==8);
-    auto *pool=static_cast<UInt8 *>(good._httRxPool.virtualAddress());
-    Ath10k::htcWriteLE32(pool+4,0x80000000);assert(!good.sampleHTTRxPool() && good._rxSetup.rxDone==1);
-    for(unsigned i=1;i<1023;++i)Ath10k::htcWriteLE32(pool+i*2048+4,0x80000000);
+    auto *first=static_cast<UInt8 *>(good._httRxBuffers[0].virtualAddress());
+    Ath10k::htcWriteLE32(first+4,0x80000000);assert(!good.sampleHTTRxPool() && good._rxSetup.rxDone==1);
+    for(unsigned i=1;i<1023;++i)Ath10k::htcWriteLE32(static_cast<UInt8 *>(good._httRxBuffers[i].virtualAddress())+4,0x80000000);
     assert(!strcmp(good.sampleHTTRxPool(),"htt-diagnostic-pool-exhausted"));
     good._wmiLive.lastMaintenanceMs=280;good.tick(1280);assert(!good._wmiLive.active && good.resets==1 && !good._rxSetup.ringOwned);
     good.releaseWMIRuntime();
@@ -84,10 +84,10 @@ int main(){
     assert(failed._dmaQuarantine && failed._rxSetup.ringOwned && failed._rxSetup.txOwned && !failed.scans);
     assert(failed.serviceRxSetup(1260));
     failed.releaseWMIRuntime();assert(failed._rxSetup.ringOwned);
-    SetupDriver alloc;alloc._httRxPool.allocationFails=true;alloc.run();
-    assert(!alloc.scans && !alloc._rxSetup.ringOwned && !strcmp(alloc._rxSetup.status,"htt-rx-allocation"));alloc.releaseWMIRuntime();
-    SetupDriver span;span._httRxPool.iovm=0xfffff800ULL;span.run();
-    assert(!span.scans && !strcmp(span._rxSetup.status,"htt-rx-address"));span.releaseWMIRuntime();
+    SetupDriver alloc;alloc._httRxBuffers[513].allocationFails=true;alloc.run();
+    assert(!alloc.scans && !alloc._rxSetup.ringOwned && !strcmp(alloc._rxSetup.status,"htt-rx-buffer-allocation"));alloc.releaseWMIRuntime();
+    SetupDriver span;span._httRxBuffers[513].iovm=0xfffffc00ULL;span.run();
+    assert(!span.scans && !strcmp(span._rxSetup.status,"htt-rx-buffer-address"));span.releaseWMIRuntime();
     UInt8 f[49],mac[]={2,1,2,3,4,5};memset(f,0xa5,sizeof(f));
     assert(Ath10k::buildRxSetup(f,48,4,2,1,mac,0x300000,0x400000)==48 && f[48]==0xa5);
     assert(!Ath10k::buildRxSetup(f,47,4,2,1,mac,0x300000,0x400000));

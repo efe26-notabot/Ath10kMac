@@ -5,8 +5,7 @@ static std::vector<UInt8> indication(UInt8 count=1){
     return p;
 }
 static void completeBuffer(SetupDriver &d,UInt32 id,bool last=true){
-    auto *data=d._httRecycled[id].allocated()?static_cast<UInt8 *>(d._httRecycled[id].virtualAddress()):
-        static_cast<UInt8 *>(d._httRxPool.virtualAddress())+2048*id;
+    auto *data=static_cast<UInt8 *>(d._httRxBuffers[id].virtualAddress());
     Ath10k::htcWriteLE32(data+4,0x80000000);Ath10k::htcWriteLE32(data+56,last?0x8000:0);
 }
 int main(){
@@ -21,7 +20,7 @@ int main(){
         UInt32 id=d._rxSetup.bufferIds[d._rxSetup.readIndex];completeBuffer(d,id);
         d.deliver(1,indication());d.tick(1300+10*i);
         assert(d._wmiLive.active && d._rxSetup.recycled==i+1 && !d._rxSetup.pendingMPDUs);
-        assert(!Ath10k::wmiReadLE32(static_cast<UInt8 *>(d._httRecycled[id].virtualAddress())+4));
+        assert(!Ath10k::wmiReadLE32(static_cast<UInt8 *>(d._httRxBuffers[id].virtualAddress())+4));
         assert(Ath10k::wmiReadLE32(static_cast<UInt8 *>(d._httRxIndex.virtualAddress()))==((1024+i)&2047));
     }
     // More than one batch: 64+64+2, no starvation/unbounded drain.
@@ -62,7 +61,7 @@ int main(){
     stalled.releaseWMIRuntime();
     SetupDriver failure;failure.run();completeBuffer(failure,0);failure._httRxIndex.syncOK=false;failure.resetOK=false;
     failure.deliver(1,indication());failure.tick(1300);
-    assert(failure._dmaQuarantine && failure._httRecycled[0].allocated() && !failure._rxSetup.recycled);failure.releaseWMIRuntime();
+    assert(failure._dmaQuarantine && failure._httRxBuffers[0].allocated() && !failure._rxSetup.recycled);failure.releaseWMIRuntime();
     // Malformed indications must not commit credits or ownership counters.
     for(unsigned mode=0;mode<4;++mode){
         Ath10k::RxSetupState s;s.ringOwned=true;Ath10k::HTCCreditState c;c.initialize(2,1792,2);c.reserve(20);

@@ -1,0 +1,1330 @@
+--- a/.github/workflows/ath10kmac-release.yml
++++ b/.github/workflows/ath10kmac-release.yml
+@@ -1,6 +1,6 @@
+ # Save as .github/workflows/ath10kmac-release.yml in the kext repository.
+ # The Makefile, src/, scripts/, firmware/, and Ath10kMac.kext/ must be at its root.
+-# Push v0.0.95 to release the current source; future tags must match its version.
++# Push v0.0.96 to release the current source; future tags must match its version.
+ # Branch pushes, pull requests, and manual branch runs produce build artifacts.
+ 
+ name: Ath10kMac Build and Release
+@@ -103,6 +103,11 @@
+           CXX: /usr/bin/clang++
+         run: sh tests/run-board-tests.sh
+ 
++      - name: Test HTT RX allocation and sleep recovery
++        env:
++          CXX: /usr/bin/clang++
++        run: sh tests/run-rx-tests.sh
++
+       - name: Build and check kext symbols
+         run: |
+           set -euo pipefail
+--- a/Ath10kMac.kext/Contents/Info.plist
++++ b/Ath10kMac.kext/Contents/Info.plist
+@@ -15,11 +15,11 @@
+ 	<key>CFBundlePackageType</key>
+ 	<string>KEXT</string>
+ 	<key>CFBundleShortVersionString</key>
+-	<string>0.0.95</string>
++	<string>0.0.96</string>
+ 	<key>CFBundleVersion</key>
+-	<string>0.0.95</string>
++	<string>0.0.96</string>
+ 	<key>OSBundleCompatibleVersion</key>
+-	<string>0.0.95</string>
++	<string>0.0.96</string>
+ 	<key>OSBundleRequired</key>
+ 	<string>Network-Root</string>
+ 	<key>OSBundleLibraries</key>
+--- /dev/null
++++ b/CHANGED-FILES-0.0.96.txt
+@@ -0,0 +1,31 @@
++Changes relative to Ath10kMac-0.0.95-DMA-sleep.zip version 2
++
++MOD .github/workflows/ath10kmac-release.yml
++MOD Ath10kMac.kext/Contents/Info.plist
++ADD CHANGED-FILES-0.0.96.txt
++ADD CHANGES-0.0.96.md
++ADD FIX-0.0.96.patch
++MOD Makefile
++MOD README.md
++MOD SOURCE-HASHES-current.json
++MOD src/kext/Ath10kPCIDevice.cpp
++MOD src/kext/Ath10kPCIDevice.hpp
++ADD src/kext/Ath10kRxBuffers.hpp
++MOD src/kext/Ath10kRxSetup.hpp
++MOD src/kext/Ath10kUserClient.cpp
++MOD src/kext/kmod_info.c
++ADD tests/mock_dma_iokit.hpp
++ADD tests/run-rx-tests.sh
++MOD tests/run-tests.sh
++MOD tests/test_board_flow.cpp
++MOD tests/test_connection.cpp
++MOD tests/test_control.cpp
++MOD tests/test_dma_policy.cpp
++ADD tests/test_htt_rx_buffers.cpp
++MOD tests/test_recovery.cpp
++MOD tests/test_rx_refill.cpp
++MOD tests/test_rx_setup.cpp
++ADD validation/board-0.0.96.log
++ADD validation/python-0.0.96.log
++ADD validation/rx-recovery-0.0.96.json
++ADD validation/rx-recovery-0.0.96.log
+--- /dev/null
++++ b/CHANGES-0.0.96.md
+@@ -0,0 +1,74 @@
++# Ath10kMac 0.0.96 — HTT RX initialization after sleep
++
++## Português
++
++Esta é uma **candidata de correção**, baseada no projeto 0.0.95 que inclui os ajustes de DMA, CE4 e compilação pelo Xcode. O retorno do repouso ainda precisa ser confirmado no notebook afetado.
++
++### O que os novos registros mostram
++
++Antes do repouso, `Ath10kRxSetupStage=6`, runtime ativo, scan concluído e 20 redes. Depois, `Ath10kRxSetupStage=4`, status `htt-rx-allocation`, runtime parado e scan `not-run`. Isso localiza a falha na preparação da memória de recepção HTT, antes da busca de redes. O sucesso do WMI INIT não garante que a preparação do RX também tenha terminado.
++
++Na 0.0.95, a mesma mensagem `htt-rx-allocation` identifica três operações: índice de produção de 8 bytes, anel de endereços de 8 KiB ou pool de dados de 2.095.104 bytes (1.023 × 2.048). O registro antigo não distingue qual falhou. A exigência de um pool grande contíguo é uma fragilidade real do código; fragmentação após o repouso é uma hipótese plausível, não uma causa física comprovada pelos registros.
++
++Contadores de sleep/wake zerados são compatíveis com uma nova instância após rematching. Não provam, isoladamente, que o sistema deixou de suspender a placa.
++
++### Implementação
++
++- Os 1.023 buffers de dados são mapeados individualmente desde a preparação inicial, com 2.048 bytes e alinhamento de 128 bytes por buffer. Não há mais alocação inicial de aproximadamente 2 MiB contíguos.
++- O anel continua com 2.048 entradas e 1.023 buffers publicados, preservando o limite abaixo da metade do anel. O anel e seu índice continuam separados dos dados.
++- Cada endereço publicado vem de `IODMACommand`, validado para DMA de 32 bits. São mantidos o mapper, a política de backing da 0.0.95 e os modos de cache.
++- O primeiro recebimento já sincroniza o buffer individual. A reciclagem reutiliza esse mapeamento, sem alocar outro buffer no caminho de recepção e sem reescrever buffers vizinhos pertencentes ao dispositivo.
++- Permanecem as verificações de indicação, `MSDU_DONE`, ownership, timeout, reset e quarentena. Falha parcial de preparação não publica o anel; seus mapeamentos permanecem sob o ciclo de encerramento seguro do driver.
++- O IORegistry passa a distinguir índice, anel e buffer de dados, incluindo o número do buffer, quantidade alocada e evidências da falha DMA.
++- Quando o runtime está inativo, a resposta `Status` entrega seu motivo de parada ao app. Isso corrige o diagnóstico enganoso `kext interrupted: none` sem mudar o protocolo do app.
++- Versão atualizada para 0.0.96 no bundle, módulo, mensagens e API. O Makefile conhece o novo cabeçalho e o GitHub Actions executa também a regressão de RX/recuperação.
++
++O firmware recebe uma lista de endereços de payload, sem exigir que todos os payloads sejam adjacentes. A referência Linux aloca e mapeia cada buffer de RX separadamente em `__ath10k_htt_rx_ring_fill_n`; mantém o anel e o índice em alocações próprias. Referência consultada: [Linux ath10k/htt_rx.c](https://code.googlesource.com/linux/torvalds/linux/+/dab01c597f6bd40e0efe7da967b8374ca1971b79/drivers/net/wireless/ath/ath10k/htt_rx.c), funções `__ath10k_htt_rx_ring_fill_n` e `ath10k_htt_rx_free`.
++
++### Compilar e validar
++
++Este ZIP contém o **projeto-fonte**, incluindo MacKernelSDK. Não contém uma kext já compilada. Abra `Ath10kMac.xcodeproj`, use **Product → Clean Build Folder** e compile. Use o produto em **Products → Show in Finder**, ou a saída completa `build/out/Ath10kMac.kext`. A pasta `Ath10kMac.kext` na raiz é o modelo de entrada.
++
++As correções de staging do binário e da ordem dos argumentos de `lipo` da 0.0.95 foram preservadas. O comando de verificação correto é:
++
++```sh
++xcrun lipo build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac -verify_arch x86_64
++```
++
++Depois de instalar a kext compilada e reiniciar, confirme `Ath10kDriverVersion=0.0.96`. Repita vários ciclos de conectar, trafegar, repousar e despertar, coletando antes e depois:
++
++```sh
++ioreg -r -l -w 0 -c Ath10kPCIDevice | grep -E 'Ath10k(DriverVersion|HTTRxAlloc|RxSetup(Stage|Status)|WMIRuntime(Active|Status)|WMIScan(Status|Succeeded|Failed)|BSSCount|ConnectionState|PowerStatus|DMAQuarantine)'
++```
++
++Na inicialização concluída, espere `Ath10kHTTRxAllocationStatus=ready`, `Ath10kHTTRxAllocatedBuffers=1023`, `Ath10kRxSetupStage=6` e runtime ativo. Confirme que o app encontra redes e reconecta, com tráfego real após o despertar. Em caso de falha, os campos `Ath10kHTTRxAllocationComponent`, `...Failure`, `...FailureDetail` e `...FailureBuffer` identificam o ponto da parada. O identificador `4294967295` significa que a falha não corresponde a um buffer de dados individual.
++
++### Validação disponível
++
++Os testes usam GCC e mocks de IOKit no Linux; não substituem uma compilação Apple Clang ou um teste físico de repouso.
++
++- `sh tests/run-rx-tests.sh`: helper DMA real e helper de preparação RX, modelo de memória fragmentada, buffers não adjacentes, backing alternativo com mapper, falhas iniciais/parciais, proteção de ownership e cache habilitado/desabilitado.
++- Métodos reais de setup/refill/conexão: 2.200 ciclos de RX ordenado e de RX por endereço, wrap do anel, indicações parciais, buffers encadeados, primeiro recebimento com bounce e proteção de buffer vizinho ainda pertencente ao dispositivo.
++- Testes de controle, recuperação, energia, IRQ, reserva de RX e encerramento DMA, incluindo retenção de mapeamentos quando não há parada segura.
++- `sh tests/run-board-tests.sh`: seleção automática, CE4, BMI/PLL, board e fluxos QCA6174/QCA9377.
++- `python3 -m unittest discover -s tests -p 'test_*.py' -v`: 28 testes, incluindo 7 de staging do produto Xcode com ferramentas simuladas e medição de pilha do controle/reset.
++
++Os logs e o registro de validação estão em `validation/`. **Compilação nativa, velocidade e retorno do repouso com 0.0.96 permanecem pendentes de hardware.** A QCA9377 continua experimental; esta correção não comprova sua inicialização completa.
++
++Arquivos alterados: `CHANGED-FILES-0.0.96.txt`. Patch relativo à última 0.0.95 entregue: `FIX-0.0.96.patch`.
++
++Commit sugerido: `Fix HTT RX allocation after sleep and report runtime failures`.
++
++## English
++
++This is a **fix candidate**, based on 0.0.95 with its DMA, CE4 and Xcode build fixes preserved. Hardware sleep/wake validation is still required.
++
++The new report localizes the stop to stage 4 (`htt-rx-allocation`), before scanning. That old status covers the producer index, address ring and initial payload pool; it does not prove which allocation failed or establish physical fragmentation as the root cause.
++
++Version 0.0.96 removes the unnecessary 2,095,104-byte contiguous initial payload allocation. All 1,023 payload buffers now have independent 2,048-byte DMA mappings from startup, retained through refill. The 2,048-entry address ring, 32-bit DMA checks, mapper/backing policies, synchronization and ownership/reset/quarantine safeguards remain in place. RX no longer allocates a replacement mapping on the first completion.
++
++IORegistry reports the failing RX component, buffer ID, allocated count and DMA failure evidence. An inactive runtime returns its actual stop reason to the app instead of a connection error that may still be `none`. No app protocol change is required.
++
++This is a **source project**, not a prebuilt kext. Clean and build with Xcode, then install its complete product or `build/out/Ath10kMac.kext`. The top-level bundle is the source template. Verify loaded version 0.0.96 and repeat several real sleep/wake, scan, connection and traffic cycles. Use the diagnostic command above; a completed initialization reports `ready`, 1,023 allocated buffers, RX stage 6 and an active runtime.
++
++Host ASan/UBSan tests cover production DMA/RX helpers, a fragmented-memory model, partial failures, first-post bounce synchronization, completion/refill, connection, power and safe release. Board regressions and the 28 Python tests also pass. Native Xcode staging tests use stub tools. **Native Apple Clang compilation, performance and hardware sleep/wake with this version are not verified here.** QCA9377 remains experimental.
+--- a/Makefile
++++ b/Makefile
+@@ -89,6 +89,7 @@
+ $(OBJS): Makefile $(BUILD_DIR)/experiment-config
+ $(OBJS): src/kext/Ath10kMulticast.hpp src/kext/Ath10kConnection.hpp src/shared/Ath10kControl.hpp
+ $(OBJS): src/kext/Ath10kRuntimePower.hpp src/kext/Ath10kFirmwareStats.hpp
++$(BUILD_DIR)/Ath10kPCIDevice.o: src/kext/Ath10kRxBuffers.hpp
+ 
+ $(OUT_BIN): Makefile $(OBJS) Ath10kMac.kext/Contents/Info.plist
+ 	@mkdir -p "$(OUT_KEXT)/Contents/MacOS"
+--- a/README.md
++++ b/README.md
+@@ -4,22 +4,22 @@
+ 
+ ## Português (Brasil)
+ 
+-## Compilação pelo Xcode (0.0.95)
++## Compilação pelo Xcode (0.0.96)
+ 
+ Abra `Ath10kMac.xcodeproj`, execute **Product → Clean Build Folder** e **Product → Build**. No grupo **Products**, use **Show in Finder** na kext. O produto do Xcode recebe o executável gerado pelo Makefile; a cópia completa também está em `build/out/Ath10kMac.kext`. A pasta `Ath10kMac.kext` na raiz é o modelo, não a saída compilada. Consulte [BUILD-FIX-0.0.95.md](BUILD-FIX-0.0.95.md).
+ 
+ 
+ Ath10kMac é uma extensão de kernel (kext) para macOS, criada para as placas Wi-Fi **Qualcomm Atheros QCA6174 e QCA9377**. O driver foi desenvolvido em C++/IOKit, usando o **ath10k do Linux** como referência para os protocolos, a inicialização do hardware e a comunicação com o firmware.
+ 
+-**Versão 0.0.95 (candidata de correção DMA):** após nova falha na 0.0.94, a alocação passa a priorizar máscara de 32 bits quando não há mapper associado ao dispositivo, mantendo uma tentativa alternativa e o fallback de tamanhos do CE4. Novos diagnósticos distinguem segmento curto, endereço inválido e desalinhamento. **Precisa de validação no notebook afetado.** Consulte [CHANGES-0.0.95.md](CHANGES-0.0.95.md).
+-
+-**A QCA6174 foi confirmada funcional no notebook testado com a versão 0.0.92, incluindo o retorno do repouso. A versão 0.0.93 adiciona seleção automática de board; esta atualização e o funcionamento completo da QCA9377 ainda precisam de validação em hardware.**
++**Versão 0.0.96 (candidata de correção do RX após repouso):** substitui o pool inicial de quase 2 MB contíguos por 1.023 buffers DMA independentes de 2 KB, usados desde a inicialização e reutilizados durante o tráfego. Mantém as correções de DMA, CE4 e compilação pelo Xcode da 0.0.95. O app recebe o motivo real quando o runtime para, e o IORegistry identifica qual alocação HTT RX falhou. **O retorno do repouso ainda precisa ser validado no notebook afetado.** Consulte [CHANGES-0.0.96.md](CHANGES-0.0.96.md).
++
++**A QCA6174 foi confirmada funcional no notebook testado com a versão 0.0.92, incluindo o retorno do repouso. A seleção automática de board foi confirmada na QCA6174 na 0.0.93. Há um relato de falha intermitente após o repouso em outro notebook; a correção da 0.0.96 e o funcionamento completo da QCA9377 ainda precisam de validação em hardware.**
+ 
+ ### Compatibilidade
+ 
+ | Placa | Identificação PCI | Situação |
+ | --- | --- | --- |
+-| **QCA6174** | `168c:003e` | **Validada na 0.0.92 no notebook testado**, com conexão, tráfego em 2,4 GHz e 5 GHz e recuperação após o repouso. A seleção automática da 0.0.93 aguarda teste em hardware. |
++| **QCA6174** | `168c:003e` | **Validada na 0.0.92 no notebook testado**, com conexão, tráfego em 2,4 GHz e 5 GHz e recuperação após o repouso. Seleção automática confirmada na 0.0.93; falha intermitente após repouso em outro notebook está sob investigação na 0.0.96. |
+ | **QCA9377** | `168c:0042` | **Experimental.** A 0.0.93 corrige a ausência de seleção de board Lenovo `17aa:0901`; inicialização completa, conexão e repouso ainda precisam ser confirmados. |
+ 
+ O projeto tem como alvo o **macOS em computadores Intel (x86_64)**. Os testes atuais foram realizados no **macOS Sequoia**. A confirmação de funcionamento da QCA6174 se refere ao notebook e às redes utilizados nos testes; outras revisões de placa e configurações ainda precisam de relatos da comunidade.
+@@ -155,22 +155,22 @@
+ 
+ ## English
+ 
+-## Building with Xcode (0.0.95)
++## Building with Xcode (0.0.96)
+ 
+ Open `Ath10kMac.xcodeproj`, use **Product → Clean Build Folder**, then **Build**. Use **Show in Finder** on the kext under **Products**. Xcode stages the Makefile executable into its native product; the complete Makefile output is also in `build/out/Ath10kMac.kext`. The top-level source bundle is only a template. See [BUILD-FIX-0.0.95.md](BUILD-FIX-0.0.95.md).
+ 
+ 
+ Ath10kMac is a kernel extension (kext) for macOS, created for **Qualcomm Atheros QCA6174 and QCA9377** Wi-Fi adapters. The driver was developed in C++/IOKit, using **Linux ath10k** as a reference for protocols, hardware initialization, and firmware communication.
+ 
+-**Version 0.0.95 (DMA fix candidate):** after another 0.0.94 failure, allocation now prefers a 32-bit backing mask without a device-bound mapper, retaining a bounded alternative and the CE4 size fallback. New diagnostics distinguish short segments, invalid addresses and alignment failures. **Validation on the affected laptop is required.** See [CHANGES-0.0.95.md](CHANGES-0.0.95.md).
+-
+-**QCA6174 was confirmed functional on the tested laptop with version 0.0.92, including recovery after sleep. Version 0.0.93 adds automatic board selection; this update and full QCA9377 operation still require hardware validation.**
++**Version 0.0.96 (post-sleep RX fix candidate):** replaces the initial nearly 2 MB contiguous pool with 1,023 independent 2 KB DMA buffers, mapped at startup and reused during traffic. Preserves the 0.0.95 DMA, CE4 and Xcode build fixes. The app receives the actual stopped-runtime reason, and IORegistry identifies the failing HTT RX allocation. **Sleep/wake still needs validation on the affected laptop.** See [CHANGES-0.0.96.md](CHANGES-0.0.96.md).
++
++**QCA6174 was confirmed functional on the tested laptop with version 0.0.92, including recovery after sleep. Automatic board selection was confirmed on QCA6174 with 0.0.93. Intermittent failure after sleep was reported on another laptop; the 0.0.96 fix and full QCA9377 operation still require hardware validation.**
+ 
+ ### Compatibility
+ 
+ | Adapter | PCI ID | Status |
+ | --- | --- | --- |
+-| **QCA6174** | `168c:003e` | **Validated with 0.0.92 on the tested laptop**, including connection, traffic on 2.4 GHz and 5 GHz, and recovery after sleep. Automatic selection in 0.0.93 awaits hardware testing. |
++| **QCA6174** | `168c:003e` | **Validated with 0.0.92 on the tested laptop**, including connection, traffic on 2.4 GHz and 5 GHz, and recovery after sleep. Automatic selection confirmed in 0.0.93; intermittent post-sleep failure on another laptop is under investigation in 0.0.96. |
+ | **QCA9377** | `168c:0042` | **Experimental.** Version 0.0.93 fixes missing board selection for Lenovo `17aa:0901`; full initialization, connection and sleep recovery still require confirmation. |
+ 
+ The project targets **macOS on Intel computers (x86_64)**. Current testing was performed on **macOS Sequoia**. The QCA6174 results apply to the laptop and networks used for testing; other adapter revisions and configurations still need community testing reports.
+--- a/src/kext/Ath10kPCIDevice.cpp
++++ b/src/kext/Ath10kPCIDevice.cpp
+@@ -79,7 +79,7 @@
+     if(auto *timeout=OSDynamicCast(OSNumber,getProperty("Ath10kBeaconTimeoutMs"))){
+         const UInt32 value=timeout->unsigned32BitValue();_connection.beaconTimeoutMs=value>=10000 && value<=120000?value:30000;
+     }
+-    IOLog("Ath10kMac: start v0.0.95 (STA HT/VHT, secure RX and Ethernet traffic)\n");
++    IOLog("Ath10kMac: start v0.0.96 (STA HT/VHT, secure RX and Ethernet traffic)\n");
+ 
+     if (!super::start(provider)) {
+         IOLog("Ath10kMac: super::start failed\n");
+@@ -124,7 +124,7 @@
+     validateRegisterLayer();
+     dumpHardwareCandidates();
+ 
+-    // 0.0.95 probes for a device-specific IOMapper, but a null result is valid
++    // 0.0.96 probes for a device-specific IOMapper, but a null result is valid
+     // on systems without an iommu-parent. IODMACommand::kMapped is still used
+     // with the default/null mapper path, and all potentially double-buffered
+     // memory is explicitly synchronized around DMA ownership changes.
+@@ -234,8 +234,8 @@
+         _wmiRxBuffer.release();
+         _wmiTxBuffer.release();
+         for(auto &memory:_wmiHostMemory)memory.release();
+-        for(auto &buffer:_httRecycled)buffer.release();
+-        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();_httRxPool.release();
++        for(auto &buffer:_httRxBuffers)buffer.release();
++        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();
+         _connectionCommand.release();_packetBuffer.release();_packetCommand.release();_packetFragments.release();
+         for(auto &buffers:_dataBuffers){buffers.payload.release();buffers.command.release();buffers.fragments.release();}
+         _dmaTestBuffer.release();
+@@ -293,8 +293,8 @@
+         _wmiRxBuffer.release();
+         _wmiTxBuffer.release();
+         for(auto &memory:_wmiHostMemory)memory.release();
+-        for(auto &buffer:_httRecycled)buffer.release();
+-        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();_httRxPool.release();
++        for(auto &buffer:_httRxBuffers)buffer.release();
++        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();
+         _connectionCommand.release();_packetBuffer.release();_packetCommand.release();_packetFragments.release();
+         for(auto &buffers:_dataBuffers){buffers.payload.release();buffers.command.release();buffers.fragments.release();}
+         _dmaTestBuffer.release();
+@@ -1070,6 +1070,22 @@
+     setProperty("Ath10kRxSetupStage",_rxSetup.stage,32);
+     setProperty("Ath10kRxSetupStatus",_rxSetup.status);
+     setProperty("Ath10kRxSetupTransportSucceeded",_rxSetup.completed);
++    const auto &rxAllocation=_rxSetup.allocation;
++    setProperty("Ath10kHTTRxAllocationStatus",rxAllocation.status);
++    setProperty("Ath10kHTTRxAllocationComponent",rxAllocation.component);
++    setProperty("Ath10kHTTRxAllocationFailure",rxAllocation.failure);
++    setProperty("Ath10kHTTRxAllocationFailureDetail",rxAllocation.detail);
++    setProperty("Ath10kHTTRxAllocatedBuffers",rxAllocation.allocatedBuffers,32);
++    setProperty("Ath10kHTTRxAllocationFailureBuffer",rxAllocation.bufferId,32);
++    setProperty("Ath10kHTTRxAllocationBackingAttempts",rxAllocation.backingAttempts,32);
++    setProperty("Ath10kHTTRxAllocationRequestedBytes",rxAllocation.requestedBytes,64);
++    setProperty("Ath10kHTTRxAllocationPhysicalMask",rxAllocation.physicalMask,64);
++    setProperty("Ath10kHTTRxAllocationPhysical",rxAllocation.physical,64);
++    setProperty("Ath10kHTTRxAllocationDMAAddress",rxAllocation.address,64);
++    setProperty("Ath10kHTTRxAllocationSegmentLength",rxAllocation.segmentLength,64);
++    setProperty("Ath10kHTTRxAllocationEndOffset",rxAllocation.endOffset,64);
++    setProperty("Ath10kHTTRxAllocationSegmentCount",rxAllocation.segmentCount,32);
++    setProperty("Ath10kHTTRxAllocationIOReturn",rxAllocation.ioReturn,32);
+     setProperty("Ath10kRxFilterBarrierReplied",_filterEcho.replyReceived);
+     setProperty("Ath10kHTTVersionMajor",_rxSetup.major,32);
+     setProperty("Ath10kHTTVersionMinor",_rxSetup.minor,32);
+@@ -2004,26 +2020,14 @@
+     auto &buffer=ce==3?_wmiTxBuffer:_httTxBuffer;
+     if(!s.submitted){
+         if(s.stage==4){
+-            // One diagnostic pool, never recycled or rewritten while DMA is live.
+-            const UInt64 poolBytes=UInt64(Ath10k::kHTTRxPosted)*Ath10k::kHTTRxBufferBytes;
+-            if(!_httRxIndex.allocate(8,8,_dmaMapper) ||
+-               !_httRxRing.allocate(Ath10k::kHTTRingEntries*4,8,_dmaMapper) ||
+-               !_httRxPool.allocate(poolBytes,128,_dmaMapper,Ath10kDMABuffer::Role::Payload))return "htt-rx-allocation";
+-            if(!Ath10k::dmaSpan32(_httRxPool.dmaAddress(),poolBytes) ||
+-               !Ath10k::dmaSpan32(_httRxRing.dmaAddress(),_httRxRing.length()) ||
+-               !Ath10k::dmaSpan32(_httRxIndex.dmaAddress(),_httRxIndex.length()))return "htt-rx-address";
+-            auto *ring=static_cast<UInt8 *>(_httRxRing.virtualAddress());
+-            auto *pool=static_cast<UInt8 *>(_httRxPool.virtualAddress());
+-            bzero(ring,static_cast<size_t>(_httRxRing.length()));
+-            bzero(pool,static_cast<size_t>(poolBytes));
+-            for(UInt32 i=0;i<Ath10k::kHTTRxPosted;++i){
+-                s.bufferIds[i]=static_cast<UInt16>(i);
+-                s.addresses[i]=static_cast<UInt32>(_httRxPool.dmaAddress()+UInt64(i)*Ath10k::kHTTRxBufferBytes);
++            if(const char *error=Ath10k::prepareHTTRxBuffers(s,_httRxIndex,_httRxRing,_httRxBuffers,_dmaMapper)){
++                const auto &a=s.allocation;
++                IOLog("Ath10kMac: HTT RX allocation stopped component=%s status=%s buffer=%u allocated=%u reason=%s detail=%s bytes=%llu dma=0x%llx segment=%llu attempts=%u result=0x%08x\n",
++                      a.component,a.status,a.bufferId,a.allocatedBuffers,a.failure,a.detail,
++                      static_cast<unsigned long long>(a.requestedBytes),static_cast<unsigned long long>(a.address),
++                      static_cast<unsigned long long>(a.segmentLength),a.backingAttempts,a.ioReturn);
++                return error;
+             }
+-            for(UInt32 i=0;i<Ath10k::kHTTRxPosted;++i)
+-                Ath10k::htcWriteLE32(ring+4*i,static_cast<UInt32>(_httRxPool.dmaAddress()+UInt64(i)*Ath10k::kHTTRxBufferBytes));
+-            Ath10k::htcWriteLE32(static_cast<UInt8 *>(_httRxIndex.virtualAddress()),Ath10k::kHTTRxPosted);
+-            if(!_httRxPool.syncForDevice() || !_httRxRing.syncForDevice() || !_httRxIndex.syncForDevice())return "htt-rx-sync";
+         }
+         Ath10k::CESnapshot snap{};
+         const UInt32 entries=ceHostConfig(ce).srcEntries;
+@@ -2078,12 +2082,12 @@
+ 
+ const char *Ath10kPCIDevice::serviceHTTRx()
+ {
+-    auto &s=_rxSetup;UInt32 processed=0;bool poolSynced=false;
++    auto &s=_rxSetup;UInt32 processed=0;
+     bool waitingForDone=false;
+     if(s.pendingMPDUs>s.pendingHigh)s.pendingHigh=s.pendingMPDUs;
+     if(s.pendingMPDUs)++s.batchCalls;
+     while(s.pendingMPDUs && processed<Ath10k::kHTTRxBudget){
+-        const char *error=serviceHTTRxOne(poolSynced);
++        const char *error=serviceHTTRxOne();
+         if(error){
+             // Missing DONE is not proof of completed DMA. Keep ownership and
+             // indices unchanged, retry on the next tick, but stop safely if
+@@ -2111,7 +2115,7 @@
+     return nullptr;
+ }
+ 
+-const char *Ath10kPCIDevice::serviceHTTRxOne(bool &poolSynced)
++const char *Ath10kPCIDevice::serviceHTTRxOne()
+ {
+     auto &s=_rxSetup;
+     if(!s.pendingMPDUs)return nullptr;
+@@ -2131,15 +2135,11 @@
+     bzero(_rxServiceData,sizeof(_rxServiceData));
+     auto bufferData=[&](UInt16 id)->const UInt8 *{
+         for(UInt32 i=0;i<count;++i)if(ids[i]==id && _rxServiceData[i])return _rxServiceData[i];
+-        if(_httRecycled[id].allocated()){
+-            // The recycled mapping is a distinct IODMACommand/bounce buffer.
+-            // A previous syncForDevice() only made the buffer visible to the
+-            // device; it does not invalidate the CPU view after RX DMA.
+-            if(!_httRecycled[id].syncFromDevice())return static_cast<const UInt8 *>(nullptr);
+-            return static_cast<const UInt8 *>(_httRecycled[id].virtualAddress());
+-        }
+-        if(!poolSynced){if(!_httRxPool.syncFromDevice())return static_cast<const UInt8 *>(nullptr);poolSynced=true;}
+-        return static_cast<const UInt8 *>(_httRxPool.virtualAddress())+UInt64(id)*Ath10k::kHTTRxBufferBytes;
++        auto &buffer=_httRxBuffers[id];
++        // Synchronize this mapping only, including its first completion. Never
++        // copy stale CPU bytes over a device-owned neighbour's bounce buffer.
++        if(!buffer.allocated() || !buffer.syncFromDevice())return static_cast<const UInt8 *>(nullptr);
++        return static_cast<const UInt8 *>(buffer.virtualAddress());
+     };
+     while(logical<kServiceBuffers && !last){
+         const UInt32 firstSlot=(s.readIndex+count)&(Ath10k::kHTTRingEntries-1);
+@@ -2221,13 +2221,11 @@
+         if(chainCounts[n])_connection.rxChainedBuffers+=chainCounts[n];
+     }
+     finishNetworkRX();
+-    // Original contiguous pool stays mapped and is never rewritten. Each buffer
+-    // migrates to a separate DMA mapping after its first explicit completion.
+-    // This avoids synchronizing CPU zeros over still-device-owned neighbours
+-    // when IODMACommand uses a bounce buffer for the original pool.
++    // Every buffer was mapped before RX_RING_CFG. Reuse it only after the
++    // explicit completion and DONE checks above; no allocation in the RX path.
+     for(UInt32 n=0;n<count;++n){
+-        auto &buffer=_httRecycled[ids[n]];
+-        if(!buffer.allocated() && !buffer.allocate(Ath10k::kHTTRxBufferBytes,128,_dmaMapper,Ath10kDMABuffer::Role::Payload))return "htt-refill-allocation";
++        auto &buffer=_httRxBuffers[ids[n]];
++        if(!buffer.allocated())return "htt-refill-buffer-missing";
+         if(!Ath10k::dmaSpan32(buffer.dmaAddress(),Ath10k::kHTTRxBufferBytes))return "htt-refill-address";
+         bzero(buffer.virtualAddress(),Ath10k::kHTTRxBufferBytes);
+         if(!buffer.syncForDevice())return "htt-refill-buffer-sync";
+@@ -2235,7 +2233,7 @@
+     auto *ring=static_cast<UInt8 *>(_httRxRing.virtualAddress());
+     for(UInt32 n=0;n<count;++n){
+         UInt32 slot=(s.writeIndex+n)&(Ath10k::kHTTRingEntries-1);
+-        Ath10k::htcWriteLE32(ring+4*slot,static_cast<UInt32>(_httRecycled[ids[n]].dmaAddress()));
++        Ath10k::htcWriteLE32(ring+4*slot,static_cast<UInt32>(_httRxBuffers[ids[n]].dmaAddress()));
+         s.bufferIds[slot]=ids[n];
+     }
+     if(!_httRxRing.syncForDevice())return "htt-refill-ring-sync";
+@@ -2246,7 +2244,7 @@
+     s.writeIndex=next;s.readIndex=(s.readIndex+count)&(Ath10k::kHTTRingEntries-1);
+     s.statusRead=(s.statusRead+metadataConsumed)&(Ath10k::kHTTRingEntries-1);
+     for(UInt32 n=0;n<count;++n){
+-        s.addresses[ids[n]]=static_cast<UInt32>(_httRecycled[ids[n]].dmaAddress());
++        s.addresses[ids[n]]=static_cast<UInt32>(_httRxBuffers[ids[n]].dmaAddress());
+         s.addressPending[ids[n]]=false;
+     }
+     s.recycled+=count;
+@@ -2259,15 +2257,11 @@
+ const char *Ath10kPCIDevice::sampleHTTRxPool()
+ {
+     if(!_rxSetup.ringOwned)return nullptr;
+-    if(!_httRxPool.allocated() || !_httRxPool.syncFromDevice())return "htt-pool-read-sync";
+-    const auto *pool=static_cast<const UInt8 *>(_httRxPool.virtualAddress());
+     UInt32 done=0;
+     for(UInt32 i=0;i<Ath10k::kHTTRxPosted;++i){
+-        const UInt8 *data=pool+UInt64(i)*Ath10k::kHTTRxBufferBytes;
+-        if(_httRecycled[i].allocated()){
+-            if(!_httRecycled[i].syncFromDevice())return "htt-pool-buffer-sync";
+-            data=static_cast<const UInt8 *>(_httRecycled[i].virtualAddress());
+-        }
++        auto &buffer=_httRxBuffers[i];
++        if(!buffer.allocated() || !buffer.syncFromDevice())return "htt-pool-buffer-sync";
++        const auto *data=static_cast<const UInt8 *>(buffer.virtualAddress());
+         if(Ath10k::wmiReadLE32(data+4)&0x80000000u)++done;
+     }
+     _rxSetup.rxDone=done;
+@@ -2691,7 +2685,7 @@
+     IOLog("Ath10kMac: MMIO layer attached=%s length=0x%llx\n",
+           _regs.attached() ? "yes" : "no",
+           (unsigned long long)_regs.length());
+-    IOLog("Ath10kMac: MMIO policy=QCA6174 Host Interest + board/OTP/WLAN + BMI_DONE + HTC READY + Phase 3 HTC services in 0.0.95\n");
++    IOLog("Ath10kMac: MMIO policy=QCA6174 Host Interest + board/OTP/WLAN + BMI_DONE + HTC READY + Phase 3 HTC services in 0.0.96\n");
+ 
+     if (!_regs.valid32(0))
+         IOLog("Ath10kMac: ERROR BAR0 cannot satisfy even a 32-bit MMIO access\n");
+@@ -2875,8 +2869,8 @@
+     _wmiRxBuffer.release();
+         _wmiTxBuffer.release();
+         for(auto &memory:_wmiHostMemory)memory.release();
+-        for(auto &buffer:_httRecycled)buffer.release();
+-        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();_httRxPool.release();
++        for(auto &buffer:_httRxBuffers)buffer.release();
++        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();
+     _boot = Ath10k::BootState{};
+     _bmiAttempted = false;
+     _bmiSucceeded = false;
+@@ -3088,7 +3082,7 @@
+     }
+ 
+     // Do not issue a target MMIO read here. Linux's cold-reset path also
+-    // returns after the second delay; 0.0.95 verifies the released bit only
++    // returns after the second delay; 0.0.96 verifies the released bit only
+     // after reacquiring target wake in probeTarget().
+     _coldResetSucceeded = true;
+     IOLog("Ath10kMac: cold reset pulse COMPLETE; post-reset readback deferred until wake reacquire\n");
+@@ -4109,7 +4103,7 @@
+         return false;
+     }
+ 
+-    // One reusable DMA buffer. 0.0.95 accepts a null device mapper and relies
++    // One reusable DMA buffer. 0.0.96 accepts a null device mapper and relies
+     // on IODMACommand::kMapped plus explicit synchronize() calls so internal
+     // double-buffering remains coherent with CPU-visible memory.
+     if (!_dmaMapperReady) {
+@@ -6602,14 +6596,14 @@
+         IOLog("Ath10kMac: WMI bootstrap status=%s service-ready=%s safe-reset=%s; inspect WMIRuntimeActive for live receiver\n",
+               _wmi.status, _wmi.serviceReady ? "yes" : "no", quiesceOk ? "yes" : "no");
+     else if (runtimeOk)
+-        IOLog("Ath10kMac: NOTE 0.0.95 Phase 3 step 2 active: HTC reserved control, WMI_CONTROL and HTT_DATA endpoints connected; SETUP_COMPLETE deferred until CE2/WMI RX; data TX disabled\n");
++        IOLog("Ath10kMac: NOTE 0.0.96 Phase 3 step 2 active: HTC reserved control, WMI_CONTROL and HTT_DATA endpoints connected; SETUP_COMPLETE deferred until CE2/WMI RX; data TX disabled\n");
+     else if (_htcAttempted && !htcOk)
+-        IOLog("Ath10kMac: NOTE 0.0.95 HTC service setup incomplete status=%s; target was safely reset=%s\n",
++        IOLog("Ath10kMac: NOTE 0.0.96 HTC service setup incomplete status=%s; target was safely reset=%s\n",
+               _htcStatus, quiesceOk ? "yes" : "no");
+     else if (complete)
+-        IOLog("Ath10kMac: NOTE 0.0.95 received valid HTC READY then safe reset. Firmware is no longer running; HTC service setup/WMI/HTT and Wi-Fi interface are not active\n");
++        IOLog("Ath10kMac: NOTE 0.0.96 received valid HTC READY then safe reset. Firmware is no longer running; HTC service setup/WMI/HTT and Wi-Fi interface are not active\n");
+     else
+-        IOLog("Ath10kMac: NOTE 0.0.95 milestone incomplete; inspect Host Interest, board, OTP, WLAN, BOOT/HTC, CE/IRQ runtime and quiesce telemetry\n");
++        IOLog("Ath10kMac: NOTE 0.0.96 milestone incomplete; inspect Host Interest, board, OTP, WLAN, BOOT/HTC, CE/IRQ runtime and quiesce telemetry\n");
+ 
+     return complete;
+ }
+@@ -7102,7 +7096,7 @@
+     setProperty("Ath10kOTPMilestoneSucceeded", _otpDownloadSucceeded && _otpExecuteSucceeded &&
+                 _otpResultAccepted && (_bmiQuiesceSucceeded || _runtimeActive) && !_dmaQuarantine);
+     setProperty("Ath10kBMIDoneSent", _boot.doneSent);
+-    setProperty("Ath10kDriverVersion", "0.0.95");
++    setProperty("Ath10kDriverVersion", "0.0.96");
+     setProperty("Ath10kHTCAttempted", _htcAttempted);
+     setProperty("Ath10kWMIInitStatus",_wmiInit.status);
+     setProperty("Ath10kWMIInitSubmitted",_wmiInit.submitted);
+--- a/src/kext/Ath10kPCIDevice.hpp
++++ b/src/kext/Ath10kPCIDevice.hpp
+@@ -28,6 +28,7 @@
+ #include "Ath10kBoot.hpp"
+ #include "Ath10kWMI.hpp"
+ #include "Ath10kRxSetup.hpp"
++#include "Ath10kRxBuffers.hpp"
+ #include "Ath10kRX.hpp"
+ #include <IOKit/IOUserClient.h>
+ #include "../shared/Ath10kControl.hpp"
+@@ -173,11 +174,11 @@
+     const char *serviceRxSetup(UInt64 nowMs);
+     const char *sampleHTTRxPool();
+     const char *serviceHTTRx();
+-    const char *serviceHTTRxOne(bool &);
++    const char *serviceHTTRxOne();
+     Ath10k::RxSetupState _rxSetup{};
+     Ath10k::WMIEchoState _filterEcho{};
+-    Ath10kDMABuffer _httRecycled[Ath10k::kHTTRxPosted]{};
+-    Ath10kDMABuffer _httTxBuffer{},_httRxIndex{},_httRxRing{},_httRxPool{};
++    Ath10kDMABuffer _httRxBuffers[Ath10k::kHTTRxPosted]{};
++    Ath10kDMABuffer _httTxBuffer{},_httRxIndex{},_httRxRing{};
+     const char *serviceWMIScan(UInt64 nowMs);
+     Ath10k::WMIScanState _wmiScan{};
+     Ath10k::WMIBSSCache _wmiBSS{};
+--- /dev/null
++++ b/src/kext/Ath10kRxBuffers.hpp
+@@ -0,0 +1,66 @@
++#pragma once
++#include "Ath10kRxSetup.hpp"
++
++namespace Ath10k {
++// RX_RING_CFG carries an address per payload buffer; payloads need not be
++// adjacent. Keep each mapping independent from its first post, as in Linux
++// ath10k's htt_rx ring fill, instead of requiring a contiguous ~2 MiB pool.
++// The caller serializes this with RX and retains mappings until DMA is stopped.
++template<class Buffer, class Mapper>
++const char *prepareHTTRxBuffers(RxSetupState &s, Buffer &index, Buffer &ring,
++                              Buffer (&buffers)[kHTTRxPosted], Mapper *mapper)
++{
++    if(s.ringOwned || s.submitted || s.completed)return "htt-rx-allocation-owned";
++    auto &a=s.allocation;a=RxAllocationState{};
++    auto allocate=[&](Buffer &buffer,UInt64 bytes,UInt64 alignment,
++                      const char *component,UInt32 id,typename Buffer::Role role)->bool {
++        a.component=component;a.requestedBytes=bytes;
++        if(buffer.allocate(bytes,alignment,mapper,role))return true;
++        const auto &e=buffer.allocationFailureEvidence();
++        a.status="allocation-failed";a.bufferId=id;
++        a.failure=buffer.lastAllocationFailure();a.detail=e.detail;
++        a.backingAttempts=buffer.allocationAttempts();
++        a.physicalMask=e.physicalMask;a.physical=e.physical;a.address=e.address;
++        a.segmentLength=e.segmentLength;a.endOffset=e.endOffset;a.segmentCount=e.segmentCount;
++        a.ioReturn=static_cast<UInt32>(e.result);
++        return false;
++    };
++    auto check=[&](Buffer &buffer,const char *component,UInt32 id)->bool {
++        if(dmaSpan32(buffer.dmaAddress(),buffer.length()) && buffer.virtualAddress())return true;
++        a.status="address-failed";a.component=component;a.bufferId=id;
++        a.failure="invalid-32bit-dma-span";a.detail="invalid-32bit-dma-span";
++        a.address=buffer.dmaAddress();a.requestedBytes=buffer.length();return false;
++    };
++    auto sync=[&](Buffer &buffer,const char *component,UInt32 id)->bool {
++        if(buffer.syncForDevice())return true;
++        a.status="sync-failed";a.component=component;a.bufferId=id;
++        a.failure="dma-sync-out";a.detail="dma-sync-out";
++        a.ioReturn=static_cast<UInt32>(buffer.lastSyncOut());
++        a.address=buffer.dmaAddress();a.requestedBytes=buffer.length();return false;
++    };
++    if(!allocate(index,8,8,"index",0xffffffffu,Buffer::Role::Ring))return "htt-rx-index-allocation";
++    if(!check(index,"index",0xffffffffu))return "htt-rx-index-address";
++    if(!allocate(ring,kHTTRingEntries*4,8,"ring",0xffffffffu,Buffer::Role::Ring))return "htt-rx-ring-allocation";
++    if(!check(ring,"ring",0xffffffffu))return "htt-rx-ring-address";
++    auto *addresses=static_cast<UInt8 *>(ring.virtualAddress());
++    bzero(addresses,static_cast<size_t>(ring.length()));
++    for(UInt32 i=0;i<kHTTRxPosted;++i){
++        auto &buffer=buffers[i];
++        if(!allocate(buffer,kHTTRxBufferBytes,128,"payload",i,Buffer::Role::Payload))return "htt-rx-buffer-allocation";
++        ++a.allocatedBuffers;
++        if(!check(buffer,"payload",i))return "htt-rx-buffer-address";
++        bzero(buffer.virtualAddress(),kHTTRxBufferBytes);
++        if(!sync(buffer,"payload",i))return "htt-rx-buffer-sync";
++        s.bufferIds[i]=static_cast<UInt16>(i);
++        s.addresses[i]=static_cast<UInt32>(buffer.dmaAddress());
++        htcWriteLE32(addresses+4*i,s.addresses[i]);
++    }
++    if(!sync(ring,"ring",0xffffffffu))return "htt-rx-ring-sync";
++    // Publish the producer only after every payload and address is visible.
++    OSSynchronizeIO();
++    htcWriteLE32(static_cast<UInt8 *>(index.virtualAddress()),kHTTRxPosted);
++    if(!sync(index,"index",0xffffffffu))return "htt-rx-index-sync";
++    a.status="ready";a.component="none";a.detail="none";
++    return nullptr;
++}
++}
+--- a/src/kext/Ath10kRxSetup.hpp
++++ b/src/kext/Ath10kRxSetup.hpp
+@@ -16,7 +16,13 @@
+ static constexpr UInt32 kHTTRxBudget=64;
+ static constexpr UInt32 kHTTRxDoneRetryLimit=100;
+ static constexpr UInt32 kHTTSetupCookie=0xa7100044;
++struct RxAllocationState {
++    const char *status="not-attempted", *component="none", *failure="none", *detail="not-attempted";
++    UInt32 allocatedBuffers=0, bufferId=0xffffffffu, backingAttempts=0, segmentCount=0, ioReturn=0;
++    UInt64 requestedBytes=0, physicalMask=0, physical=0, address=0, segmentLength=0, endOffset=0;
++};
+ struct RxSetupState {
++    RxAllocationState allocation{};
+     UInt32 stage=0, txSlot=0, txNext=0, wmiNext=0, httNext=0;
+     UInt32 major=0, minor=0, messages=0, lastType=0, rxDone=0;
+     UInt32 pendingMPDUs=0,rxIndications=0,recycled=0,discardedMPDUs=0;
+--- a/src/kext/Ath10kUserClient.cpp
++++ b/src/kext/Ath10kUserClient.cpp
+@@ -66,7 +66,7 @@
+  Ath10k::htcWriteLE32(o.data+24,_connection.securityGeneration);
+  Ath10k::htcWriteLE32(o.data+28,(_systemSuspended?1u:0u)|(_dmaQuarantine?2u:0u)|(_power.needsRestart?4u:0u));
+  o.data[32]=_connection.ssidLength;bcopy(_connection.ssid,o.data+33,_connection.ssidLength);
+- strlcpy(reinterpret_cast<char *>(o.data+68),"0.0.95",16);o.length=112;
++ strlcpy(reinterpret_cast<char *>(o.data+68),"0.0.96",16);o.length=112;
+  const auto &r=_connection.radio;
+  Ath10k::htcWriteLE32(o.data+84,(r.requestedPS?1u:0u)|(r.appliedPS?2u:0u)|(r.step?4u:0u));
+  Ath10k::htcWriteLE32(o.data+88,_connection.beaconMisses);Ath10k::htcWriteLE32(o.data+92,_connection.txPowerHalfDbm);
+@@ -101,7 +101,9 @@
+  o.flags=128|512|((self->_wmiScan.attempted && !self->_wmiScan.completed)?256:0)|(s.disconnect!=Ath10k::DisconnectStage::None?64:0)|(self->_wmiLive.active?1:0)|(self->_wmiScan.completed?2:0)|(self->_networkLinkUp?4:0)|(s.txOwned?8:0)|(s.secure?16:0)|(s.eapolTxFailed?32:0);
+  o.count=self->_wmiBSS.count;bcopy(s.local,o.local,6);bcopy(s.bssid,o.bssid,6);
+  if(s.stage==Ath10k::LinkStage::Disabled)bcopy(self->_wmiInit.mac,o.local,6);
+- strlcpy(o.error,s.error,sizeof(o.error));
++ // Startup can fail before a connection exists. Return the stopped runtime's
++ // reason so the app does not report "Kext interrupted: none".
++ strlcpy(o.error,self->_wmiLive.active?s.error:self->_wmiLive.status,sizeof(o.error));
+  if(r.operation==Status)return kIOReturnSuccess;
+  if(r.operation==BSS){
+   if(r.index>=self->_wmiBSS.count)return kIOReturnNotFound;
+--- a/src/kext/kmod_info.c
++++ b/src/kext/kmod_info.c
+@@ -4,7 +4,7 @@
+ extern kern_return_t _start(kmod_info_t *, void *);
+ extern kern_return_t _stop(kmod_info_t *, void *);
+ 
+-KMOD_EXPLICIT_DECL(br.com.jonasw8.driver.ath10kmac, "0.0.95", _start, _stop)
++KMOD_EXPLICIT_DECL(br.com.jonasw8.driver.ath10kmac, "0.0.96", _start, _stop)
+ 
+ static kern_return_t ath10kmac_module_start(kmod_info_t *ki, void *data)
+ {
+--- /dev/null
++++ b/tests/mock_dma_iokit.hpp
+@@ -0,0 +1,75 @@
++#pragma once
++#include <cassert>
++#include <cstdio>
++#include <cstring>
++#include <strings.h>
++#include <vector>
++#include "Ath10kHTC.hpp"
++#ifndef ATH10K_PAYLOAD_CACHE
++#define ATH10K_PAYLOAD_CACHE 1
++#endif
++using IOPhysicalAddress=UInt64;using IOReturn=int;
++constexpr int kernel_task=0,kIOReturnSuccess=0,kIOReturnNotReady=1;
++constexpr UInt32 kIOMemoryPhysicallyContiguous=1,kIODirectionInOut=2,kIOMapInhibitCache=4,kIOMapCopybackCache=8;
++constexpr UInt32 kIODirectionOut=16,kIODirectionIn=32,kIODMACommandOutputHost64=1;
++static void OSSynchronizeIO(){}
++struct IOMapper {};
++enum Fault { None, Allocate, Prepare, Command, SetDescriptor, Generate, Count,
++    Zero, High, Cross, Short, Unaligned, Incomplete, NullCPU, Sync };
++static Fault fault=None;
++static bool failLow=false,splitHigh=false;
++static std::vector<UInt64> masks;
++static UInt64 maxRequest=0xffffffffffffffffULL,nextDMA=0x200000;
++static int failAfterLive=-1;
++static std::vector<UInt64> requests;
++struct IOBufferMemoryDescriptor {
++    inline static UInt32 options=0;inline static int live=0;
++    std::vector<UInt8> data;bool prepared=false;UInt64 mask,dma;
++    IOBufferMemoryDescriptor(UInt64 bytes,UInt64 m):data(bytes,0xa5),mask(m),dma(nextDMA){++live;nextDMA+=((bytes+4095)&~4095ULL)+4096;}
++    static IOBufferMemoryDescriptor *inTaskWithPhysicalMask(int,UInt32 opts,UInt64 bytes,UInt64 mask){
++        masks.push_back(mask);requests.push_back(bytes);options=opts;
++        if(fault==Allocate || bytes>maxRequest || (failAfterLive>=0 && live>=failAfterLive) || (failLow && mask<=0xffffffffULL))return nullptr;
++        return new IOBufferMemoryDescriptor(bytes,mask);
++    }
++    int prepare(){if(fault==Prepare)return 2;prepared=true;return 0;}
++    void complete(){assert(prepared);prepared=false;}
++    void release(){assert(!prepared);--live;delete this;}
++    void *getBytesNoCopy(){return fault==NullCPU?nullptr:data.data();}
++    UInt64 getPhysicalAddress(){return mask<=0xffffffffULL?dma:0x100000000ULL+dma;}
++};
++struct IODMACommand {
++    enum {kMapped=1};struct Segment64 {UInt64 fIOVMAddr,fLength;};
++    inline static IODMACommand *last=nullptr;
++    IOBufferMemoryDescriptor *descriptor=nullptr;std::vector<UInt8> device;
++    static IODMACommand *withSpecification(UInt32,UInt32 bits,UInt32,UInt32 mode,UInt32,UInt32,IOMapper *,void *){
++        assert(bits==32 && mode==kMapped);
++        if(fault==Command)return nullptr;
++        last=new IODMACommand;return last;
++    }
++    int setMemoryDescriptor(IOBufferMemoryDescriptor *d){
++        assert(d->prepared);if(fault==SetDescriptor)return 2;
++        descriptor=d;device=d->data;return 0;
++    }
++    int gen64IOVMSegments(UInt64 *offset,Segment64 *s,UInt32 *n){
++        assert(*n==1);
++        if(fault==Generate)return 2;
++        *s={descriptor->dma,descriptor->data.size()};*offset=s->fLength;
++        if(fault==Count)*n=0;
++        if(fault==Zero)s->fIOVMAddr=0;
++        if(fault==High)s->fIOVMAddr=0x100000000ULL;
++        if(fault==Cross)s->fIOVMAddr=0xffffff80ULL;
++        if(fault==Short || (splitHigh && descriptor->mask>0xffffffffULL && descriptor->data.size()>4096))s->fLength=*offset=4096;
++        if(fault==Unaligned)++s->fIOVMAddr;
++        if(fault==Incomplete)*offset=4096;
++        return 0;
++    }
++    int synchronize(UInt32 direction){
++        if(fault==Sync)return 2;
++        if(direction==kIODirectionOut)device=descriptor->data;
++        else {assert(direction==kIODirectionIn);descriptor->data=device;}
++        return 0;
++    }
++    void clearMemoryDescriptor(){descriptor=nullptr;}
++    void release(){assert(!descriptor);delete this;last=nullptr;}
++};
++#include "dma_methods.inc"
+--- /dev/null
++++ b/tests/run-rx-tests.sh
+@@ -0,0 +1,29 @@
++#!/bin/sh
++# Focused production RX/DMA and sleep/recovery host regressions.
++set -eu
++cd "$(dirname "$0")/.."
++rx_test_tmp=$(mktemp -d)
++trap 'rm -rf "$rx_test_tmp"' EXIT HUP INT TERM
++mkdir -p "$rx_test_tmp/IOKit"
++cp tests/mock_iolib.h "$rx_test_tmp/IOKit/IOLib.h"
++cat > "$rx_test_tmp/IOKit/IOTypes.h" <<'EOF'
++#pragma once
++#include <cstdint>
++using UInt8=uint8_t;
++using UInt16=uint16_t;
++using UInt32=uint32_t;
++using UInt64=uint64_t;
++EOF
++python3 tests/extract-production.py "$rx_test_tmp/driver_methods.inc"
++for target in dma_policy htt_rx_buffers rx_setup rx_refill connection control recovery power runtime_irq rx_reserve dma_radio; do
++    "${CXX:-c++}" -std=c++17 "${ATH10K_HOST_TEST_OPT:--O1}" -pthread -Wall -Wextra -Werror \
++        -fsanitize=address,undefined -I"$rx_test_tmp" -Isrc/kext \
++        "tests/test_${target}.cpp" -o "$rx_test_tmp/$target"
++    ASAN_OPTIONS=detect_leaks=0 "$rx_test_tmp/$target"
++    echo "RX/recovery regression passed: $target"
++done
++"${CXX:-c++}" -std=c++17 "${ATH10K_HOST_TEST_OPT:--O1}" -Wall -Wextra -Werror \
++    -DATH10K_PAYLOAD_CACHE=0 -fsanitize=address,undefined -I"$rx_test_tmp" -Isrc/kext \
++    tests/test_htt_rx_buffers.cpp -o "$rx_test_tmp/htt-rx-uncached"
++ASAN_OPTIONS=detect_leaks=0 "$rx_test_tmp/htt-rx-uncached"
++echo 'HTT RX host regressions passed; macOS hardware sleep/wake was not exercised.'
+--- a/tests/run-tests.sh
++++ b/tests/run-tests.sh
+@@ -54,7 +54,7 @@
+ ASAN_OPTIONS=detect_leaks=0 "$test_tmp_dir/power"
+ echo 'Power notification/gate regression passed (actual methods, sleep before PCI off, both wake orders, duplicate events, cancellation, quarantine and notifier removal).'
+ 
+-for target in runtime_irq rx_reserve dma_policy rx_rate irq_fallback target_init_irq pll pll_memory board_catalog; do
++for target in runtime_irq rx_reserve dma_policy htt_rx_buffers rx_rate irq_fallback target_init_irq pll pll_memory board_catalog; do
+     "${CXX:-c++}" -std=c++17 -O2 -pthread -Wall -Wextra -Werror -fsanitize=address,undefined \
+         -I"$test_tmp_dir" -Isrc/kext "tests/test_${target}.cpp" -o "$test_tmp_dir/$target"
+     ASAN_OPTIONS=detect_leaks=0 "$test_tmp_dir/$target"
+--- a/tests/test_board_flow.cpp
++++ b/tests/test_board_flow.cpp
+@@ -26,6 +26,7 @@
+ static void IOLog(const char *, ...) {}
+ [[maybe_unused]] static void IOFree(void *p,size_t){free(p);}
+ static void OSSynchronizeIO() {}
++#include "Ath10kRxBuffers.hpp"
+ static void IOSleep(unsigned) {}
+ [[maybe_unused]] static void IODelay(unsigned) {}
+ namespace Ath10k {
+@@ -47,6 +48,12 @@
+ }
+ struct Buffer {
+     enum class Role { Ring, Payload };
++    struct AllocationEvidence {
++        const char *detail="mock-allocation-failure";
++        UInt64 physicalMask=0,physical=0,address=0,segmentLength=0,requestedBytes=0,endOffset=0;
++        UInt32 segmentCount=0;int result=1;
++    };
++    AllocationEvidence evidence{};
+     Role role=Role::Ring;
+     std::vector<UInt64> data=std::vector<UInt64>(512);
+     std::vector<UInt64> deviceData{};
+@@ -66,6 +73,10 @@
+     void *virtualAddress() { return data.data(); }
+     UInt64 length() const { return size; }
+     UInt64 dmaAddress() const { return iovm; }
++    const char *lastAllocationFailure() const { return "mock-allocation-failure"; }
++    const AllocationEvidence &allocationFailureEvidence() const { return evidence; }
++    UInt32 allocationAttempts() const { return 1; }
++    int lastSyncOut() const { return syncOK?0:1; }
+     bool syncForDevice() {
+         if(!syncOK)return false;
+         ++syncOutCount;if(bounce)deviceData=data;return true;
+@@ -253,7 +264,7 @@
+     const char *serviceRxSetup(UInt64 nowMs);
+     const char *sampleHTTRxPool();
+     const char *serviceHTTRx();
+-    const char *serviceHTTRxOne(bool &);
++    const char *serviceHTTRxOne();
+     Ath10k::RxSetupState _rxSetup{};
+     void *_controlOwner=nullptr;
+     Ath10k::ConnectionState _connection{};
+@@ -300,8 +311,8 @@
+ #endif
+ 
+     Ath10k::WMIEchoState _filterEcho{};
+-    Buffer _httRecycled[Ath10k::kHTTRxPosted]{};
+-    Buffer _httTxBuffer{},_httRxIndex{},_httRxRing{},_httRxPool{};
++    Buffer _httRxBuffers[Ath10k::kHTTRxPosted]{};
++    Buffer _httTxBuffer{},_httRxIndex{},_httRxRing{};
+     const char *serviceWMIScan(UInt64 nowMs);
+     Ath10k::WMIScanState _wmiScan{};
+     // IOKit allocates the production device on the heap. Keep its large
+--- a/tests/test_connection.cpp
++++ b/tests/test_connection.cpp
+@@ -196,8 +196,7 @@
+     const UInt16 first=17,second=18;const UInt32 firstAddress=d._rxSetup.addresses[first],secondAddress=d._rxSetup.addresses[second];
+     assert(firstAddress && secondAddress && !d._rxSetup.addressPending[first] && !d._rxSetup.addressPending[second]);
+     auto dataFor=[&](UInt16 id)->UInt8 *{
+-        return d._httRecycled[id].allocated()?static_cast<UInt8 *>(d._httRecycled[id].virtualAddress()):
+-            static_cast<UInt8 *>(d._httRxPool.virtualAddress())+UInt32(id)*Ath10k::kHTTRxBufferBytes;
++        return static_cast<UInt8 *>(d._httRxBuffers[id].virtualAddress());
+     };
+     UInt8 *data=dataFor(first);memset(data,0,Ath10k::kHTTRxBufferBytes);Ath10k::htcWriteLE32(data+4,0x80000000);
+     data[10]=1;Ath10k::htcWriteLE32(data+32,2<<8);Ath10k::htcWriteLE32(data+24,60);
+@@ -311,8 +310,7 @@
+     ConnectionDriver d;d.connect();assert(d.networkUp);
+     for(unsigned i=0;i<2200;++i){
+         unsigned id=(i*17)%1023;
+-        auto *data=d._httRecycled[id].allocated()?static_cast<UInt8 *>(d._httRecycled[id].virtualAddress()):
+-            static_cast<UInt8 *>(d._httRxPool.virtualAddress())+2048*id;
++        auto *data=static_cast<UInt8 *>(d._httRxBuffers[id].virtualAddress());
+         memset(data,0,2048);Ath10k::htcWriteLE32(data+4,0x80000000);
+         Ath10k::htcWriteLE32(data+32,2<<8); // Ethernet II; notification owns length.
+         memset(data+300,0xff,6);data[312]=8;data[313]=0; // broadcast IPv4 (DHCP uses this path)
+@@ -320,11 +318,11 @@
+         d.deliver(1,event);d.tick(1800+i*10);
+         assert(d._wmiLive.active && d.networkUp && d.receivedFrames==i+1);
+         assert(d._rxSetup.recycled==i+1 && !d._rxSetup.pendingMPDUs && !d._rxSetup.addressPending[id]);
+-        assert(d._rxSetup.addresses[id]==d._httRecycled[id].dmaAddress());
++        assert(d._rxSetup.addresses[id]==d._httRxBuffers[id].dmaAddress());
+         assert(Ath10k::wmiReadLE32(static_cast<UInt8 *>(d._httRxIndex.virtualAddress()))==((1024+i)&2047));
+     }
+     // Firmware discard must reclaim memory without delivering the frame.
+-    unsigned id=31;auto *drop=static_cast<UInt8 *>(d._httRecycled[id].virtualAddress());
++    unsigned id=31;auto *drop=static_cast<UInt8 *>(d._httRxBuffers[id].virtualAddress());
+     memset(drop,0,2048);Ath10k::htcWriteLE32(drop+4,0x80000000);Ath10k::htcWriteLE32(drop+32,2<<8);
+     memset(drop+300,0xff,6);auto discard=paddrEvent(d._rxSetup.addresses[id],60,187);discard[22]=1;
+     d.deliver(1,discard);d.tick(25000);assert(d.receivedFrames==2200 && d._rxSetup.recycled==2201);
+@@ -337,43 +335,42 @@
+     premature.deliver(1,prematureEvent);premature.tick(1800);
+     assert(premature._wmiLive.active && !premature._rxSetup.recycled &&
+            premature._rxSetup.pendingMPDUs==1 && premature._rxSetup.rxCompletionNotDone==1);
+-    auto *prematureData=static_cast<UInt8 *>(premature._httRxPool.virtualAddress())+prematureID*2048;
++    auto *prematureData=static_cast<UInt8 *>(premature._httRxBuffers[prematureID].virtualAddress());
+     Ath10k::htcWriteLE32(prematureData+4,0x80000000);Ath10k::htcWriteLE32(prematureData+32,2<<8);
+     memset(prematureData+300,0xff,6);prematureData[312]=8;prematureData[313]=0;
+     premature.tick(1810);
+     assert(premature._wmiLive.active && premature._rxSetup.recycled==1 &&
+            !premature._rxSetup.pendingMPDUs);
+     premature.releaseWMIRuntime();
+-    // CPU and device views differ for a recycled IODMACommand bounce mapping.
+-    // DMA updates deviceData only; omitting syncFromDevice() would see zero
+-    // DONE and stall. Repeat the same buffer to cover multiple reuse cycles.
++    // The FIRST completion already uses its own bounce mapping. Device-only
++    // DONE/data must be read back; recycling it must not overwrite a neighbour
++    // that is still owned by the target.
+     ConnectionDriver bounce;bounce.connect();
+-    auto *initial=static_cast<UInt8 *>(bounce._httRxPool.virtualAddress())+17*2048;
+-    Ath10k::htcWriteLE32(initial+4,0x80000000);Ath10k::htcWriteLE32(initial+32,2<<8);
+-    memset(initial+300,0xff,6);initial[312]=8;
+-    bounce.deliver(1,paddrEvent(bounce._rxSetup.addresses[17]));bounce.tick(1800);
+-    auto &mapping=bounce._httRecycled[17];mapping.bounce=true;
+-    assert(mapping.syncForDevice());
++    auto &mapping=bounce._httRxBuffers[17];mapping.bounce=true;
++    auto &neighbour=bounce._httRxBuffers[18];neighbour.bounce=true;
++    assert(mapping.syncForDevice() && neighbour.syncForDevice());
++    neighbour.deviceData[0]=0xfeedbeef;const auto neighbourSyncs=neighbour.syncOutCount;
+     for(unsigned n=0;n<3;++n){
+-        auto *dma= reinterpret_cast<UInt8 *>(mapping.deviceData.data());
++        auto *dma=reinterpret_cast<UInt8 *>(mapping.deviceData.data());
+         Ath10k::htcWriteLE32(dma+4,0x80000000);Ath10k::htcWriteLE32(dma+32,2<<8);
+         memset(dma+300,0xff,6);dma[312]=8;
+         assert(!Ath10k::wmiReadLE32(static_cast<UInt8 *>(mapping.virtualAddress())+4));
+         auto syncs=mapping.syncInCount;
+-        bounce.deliver(1,paddrEvent(bounce._rxSetup.addresses[17]));bounce.tick(1801+n);
+-        assert(mapping.syncInCount>syncs && bounce.receivedFrames==n+2 &&
+-               bounce._rxSetup.recycled==n+2 && bounce._wmiLive.active);
++        bounce.deliver(1,paddrEvent(bounce._rxSetup.addresses[17]));bounce.tick(1800+n);
++        assert(mapping.syncInCount>syncs && bounce.receivedFrames==n+1 &&
++               bounce._rxSetup.recycled==n+1 && bounce._wmiLive.active);
+         assert(!Ath10k::wmiReadLE32(reinterpret_cast<UInt8 *>(mapping.deviceData.data())+4));
++        assert(neighbour.deviceData[0]==0xfeedbeef && neighbour.syncOutCount==neighbourSyncs);
+     }
+     // Actual DMA synchronization failure remains fatal, not a DONE retry.
+     mapping.syncInOK=false;bounce.resetOK=false;
+     bounce.deliver(1,paddrEvent(bounce._rxSetup.addresses[17]));bounce.tick(1810);
+     assert(!bounce._wmiLive.active && bounce._dmaQuarantine &&
+            !strcmp(bounce._wmiLive.status,"htt-rx-buffer-sync") &&
+-           bounce._rxSetup.addressPending[17] && bounce._rxSetup.recycled==4);
++           bounce._rxSetup.addressPending[17] && bounce._rxSetup.recycled==3);
+     bounce.releaseWMIRuntime();
+     ConnectionDriver failure;failure.connect();
+-    auto *data=static_cast<UInt8 *>(failure._httRxPool.virtualAddress())+17*2048;
++    auto *data=static_cast<UInt8 *>(failure._httRxBuffers[17].virtualAddress());
+     Ath10k::htcWriteLE32(data+4,0x80000000);failure._httRxIndex.syncOK=false;failure.resetOK=false;
+     failure.deliver(1,paddrEvent(failure._rxSetup.addresses[17]));failure.tick(1800);
+     assert(failure._dmaQuarantine && !failure._rxSetup.recycled && failure._rxSetup.addressPending[17]);
+--- a/tests/test_control.cpp
++++ b/tests/test_control.cpp
+@@ -16,7 +16,7 @@
+ public:
+  Ath10k::ConnectionState _connection{};Ath10k::WMIBSSCache _wmiBSS{};
+  Ath10k::RegulatoryPolicy _regulatory{};
+- struct {bool active=true;} _wmiLive;
++ struct {bool active=true;const char *status="active";} _wmiLive;
+  Ath10k::WMIScanState _wmiScan{};
+  Ath10k::WMIInitState _wmiEvents{};
+  struct {UInt8 mac[6]{2,1,2,3,4,5};UInt32 requestedChainMask=3;} _wmiInit;
+@@ -74,6 +74,10 @@
+  auto call=[&](Operation op,IOUserClient *who=nullptr){if(!who)who=&a;r.operation=op;return d.controlAction(&d,who,&r,&o,nullptr);};
+  r.version=2;assert(call(Status)==kIOReturnBadArgument);r.version=version;
+  assert(call(Status)==0 && o.version==version && o.flags==(131|512));
++ d._wmiLive.active=false;d._wmiLive.status="htt-rx-buffer-allocation";
++ assert(call(Status)==0 && !(o.flags&1) && !strcmp(o.error,"htt-rx-buffer-allocation"));
++ d._wmiLive.active=true;
++ assert(call(Status)==0 && !strcmp(o.error,"none"));
+  assert(call(BSS)==kIOReturnNotFound);
+  auto &ap=d._wmiBSS.entries[0];d._wmiBSS.count=1;ap.bssid[0]=2;ap.bssid[5]=7;ap.ssid[0]='T';ap.ssidLength=1;
+  ap.capabilities=1;ap.beaconInterval=100;ap.rxChannel=1;ap.rates[0]=0x82;ap.rateCount=1;
+--- a/tests/test_dma_policy.cpp
++++ b/tests/test_dma_policy.cpp
+@@ -1,77 +1,7 @@
+-#include <cassert>
+-#include <cstdio>
+-#include <cstring>
+-#include <strings.h>
+-#include <vector>
+-#include "Ath10kHTC.hpp"
+-#ifndef ATH10K_PAYLOAD_CACHE
+-#define ATH10K_PAYLOAD_CACHE 1
+-#endif
+-using IOPhysicalAddress=UInt64;using IOReturn=int;
+-constexpr int kernel_task=0,kIOReturnSuccess=0,kIOReturnNotReady=1;
+-constexpr UInt32 kIOMemoryPhysicallyContiguous=1,kIODirectionInOut=2,kIOMapInhibitCache=4,kIOMapCopybackCache=8;
+-constexpr UInt32 kIODirectionOut=16,kIODirectionIn=32,kIODMACommandOutputHost64=1;
+-static void OSSynchronizeIO(){}
+-struct IOMapper {};
+-enum Fault { None, Allocate, Prepare, Command, SetDescriptor, Generate, Count,
+-    Zero, High, Cross, Short, Unaligned, Incomplete, NullCPU, Sync };
+-static Fault fault=None;
+-static bool failLow=false,splitHigh=false;
+-static std::vector<UInt64> masks;
+-struct IOBufferMemoryDescriptor {
+-    inline static UInt32 options=0;inline static int live=0;
+-    std::vector<UInt8> data;bool prepared=false;UInt64 mask;
+-    IOBufferMemoryDescriptor(UInt64 bytes,UInt64 m):data(bytes,0xa5),mask(m){++live;}
+-    static IOBufferMemoryDescriptor *inTaskWithPhysicalMask(int,UInt32 opts,UInt64 bytes,UInt64 mask){
+-        masks.push_back(mask);options=opts;
+-        if(fault==Allocate || (failLow && mask<=0xffffffffULL))return nullptr;
+-        return new IOBufferMemoryDescriptor(bytes,mask);
+-    }
+-    int prepare(){if(fault==Prepare)return 2;prepared=true;return 0;}
+-    void complete(){assert(prepared);prepared=false;}
+-    void release(){assert(!prepared);--live;delete this;}
+-    void *getBytesNoCopy(){return fault==NullCPU?nullptr:data.data();}
+-    UInt64 getPhysicalAddress(){return mask<=0xffffffffULL?0x100000:0x100100000ULL;}
+-};
+-struct IODMACommand {
+-    enum {kMapped=1};struct Segment64 {UInt64 fIOVMAddr,fLength;};
+-    inline static IODMACommand *last=nullptr;
+-    IOBufferMemoryDescriptor *descriptor=nullptr;std::vector<UInt8> device;
+-    static IODMACommand *withSpecification(UInt32,UInt32 bits,UInt32,UInt32 mode,UInt32,UInt32,IOMapper *,void *){
+-        assert(bits==32 && mode==kMapped);
+-        if(fault==Command)return nullptr;
+-        last=new IODMACommand;return last;
+-    }
+-    int setMemoryDescriptor(IOBufferMemoryDescriptor *d){
+-        assert(d->prepared);if(fault==SetDescriptor)return 2;
+-        descriptor=d;device=d->data;return 0;
+-    }
+-    int gen64IOVMSegments(UInt64 *offset,Segment64 *s,UInt32 *n){
+-        assert(*n==1);
+-        if(fault==Generate)return 2;
+-        *s={0x200000,descriptor->data.size()};*offset=s->fLength;
+-        if(fault==Count)*n=0;
+-        if(fault==Zero)s->fIOVMAddr=0;
+-        if(fault==High)s->fIOVMAddr=0x100000000ULL;
+-        if(fault==Cross)s->fIOVMAddr=0xffffff80ULL;
+-        if(fault==Short || (splitHigh && descriptor->mask>0xffffffffULL))s->fLength=*offset=4096;
+-        if(fault==Unaligned)++s->fIOVMAddr;
+-        if(fault==Incomplete)*offset=4096;
+-        return 0;
+-    }
+-    int synchronize(UInt32 direction){
+-        if(fault==Sync)return 2;
+-        if(direction==kIODirectionOut)device=descriptor->data;
+-        else {assert(direction==kIODirectionIn);descriptor->data=device;}
+-        return 0;
+-    }
+-    void clearMemoryDescriptor(){descriptor=nullptr;}
+-    void release(){assert(!descriptor);delete this;last=nullptr;}
+-};
+-#include "dma_methods.inc"
++#include "mock_dma_iokit.hpp"
+ static void reset(){
+     assert(!IOBufferMemoryDescriptor::live && !IODMACommand::last);
+-    fault=None;failLow=false;splitHigh=false;masks.clear();
++    fault=None;failLow=false;splitHigh=false;masks.clear();requests.clear();maxRequest=~0ULL;nextDMA=0x200000;failAfterLive=-1;
+ }
+ int main(){
+     for(auto role:{Ath10kDMABuffer::Role::Ring,Ath10kDMABuffer::Role::Payload}){
+--- /dev/null
++++ b/tests/test_htt_rx_buffers.cpp
+@@ -0,0 +1,80 @@
++#include <memory>
++#include "mock_dma_iokit.hpp"
++#include "Ath10kRxBuffers.hpp"
++
++struct RxBuffers {
++    Ath10k::RxSetupState state;
++    Ath10kDMABuffer index,ring,buffers[Ath10k::kHTTRxPosted];
++    ~RxBuffers(){index.release();ring.release();for(auto &buffer:buffers)buffer.release();}
++    const char *prepare(IOMapper *mapper=nullptr){
++        return Ath10k::prepareHTTRxBuffers(state,index,ring,buffers,mapper);
++    }
++};
++static void reset(){
++    assert(!IOBufferMemoryDescriptor::live && !IODMACommand::last);
++    fault=None;failLow=false;splitHigh=false;failAfterLive=-1;
++    masks.clear();requests.clear();maxRequest=~0ULL;nextDMA=0x200000;
++}
++int main(){
++    for(bool mapped:{false,true}){
++        reset();maxRequest=8192;
++        // Reproduce fragmentation: the old initial contiguous payload cannot
++        // be allocated, while all small mappings and the address ring fit.
++        Ath10kDMABuffer oldPool;
++        assert(!oldPool.allocate(UInt64(Ath10k::kHTTRxPosted)*Ath10k::kHTTRxBufferBytes,128,nullptr,Ath10kDMABuffer::Role::Payload));
++        assert(!strcmp(oldPool.lastAllocationFailure(),"contiguous-physical-allocation"));
++        requests.clear();masks.clear();
++        auto rx=std::make_unique<RxBuffers>();IOMapper mapper;
++        splitHigh=mapped;
++        assert(!rx->prepare(mapped?&mapper:nullptr));
++        assert(!strcmp(rx->state.allocation.status,"ready") && rx->state.allocation.allocatedBuffers==1023);
++        assert(!rx->state.ringOwned && !rx->state.submitted);
++        const auto *ring=static_cast<const UInt8 *>(rx->ring.virtualAddress());
++        for(UInt32 i=0;i<2048;++i){
++            const UInt32 address=Ath10k::wmiReadLE32(ring+4*i);
++            if(i<1023){
++                assert(address==rx->buffers[i].dmaAddress() && address==rx->state.addresses[i]);
++                assert(rx->state.bufferIds[i]==i && address%128==0);
++                if(i)assert(address!=rx->state.addresses[i-1]+2048); // deliberately noncontiguous
++                assert(rx->buffers[i].usesCache()==bool(ATH10K_PAYLOAD_CACHE));
++                assert(rx->buffers[i].syncOutCount()>=2);
++            }else assert(!address);
++        }
++        assert(Ath10k::wmiReadLE32(static_cast<const UInt8 *>(rx->index.virtualAddress()))==1023);
++        for(auto bytes:requests)assert(bytes<=8192);
++        // No allocate/clear/write is permitted after the ring was handed off,
++        // including an uncertain RX_RING_CFG doorbell.
++        rx->state.ringOwned=true;const auto calls=requests.size();
++        assert(!strcmp(rx->prepare(),"htt-rx-allocation-owned") && calls==requests.size());
++        assert(rx->state.allocation.allocatedBuffers==1023);
++        rx.reset();assert(!IOBufferMemoryDescriptor::live);
++    }
++    // Early and partial failure must identify index, ring, or exact payload,
++    // keep ownership unsubmitted, and permit complete cleanup by the caller.
++    for(int live:{0,1,2,39,1024}){
++        reset();failAfterLive=live;auto rx=std::make_unique<RxBuffers>();
++        const char *error=rx->prepare();assert(error);
++        auto &a=rx->state.allocation;
++        assert(!rx->state.ringOwned && !rx->state.submitted);
++        assert(!strcmp(a.status,"allocation-failed") && a.backingAttempts==2);
++        assert(!strcmp(a.failure,"contiguous-physical-allocation") && !strcmp(a.detail,"descriptor-allocation"));
++        if(live<2){
++            assert(!strcmp(a.component,live==0?"index":"ring"));
++            assert(!strcmp(error,live==0?"htt-rx-index-allocation":"htt-rx-ring-allocation"));
++            assert(!a.allocatedBuffers && a.bufferId==0xffffffffu);
++        }else {
++            assert(!strcmp(error,"htt-rx-buffer-allocation") && !strcmp(a.component,"payload"));
++            assert(a.allocatedBuffers==UInt32(live-2) && a.bufferId==UInt32(live-2) && a.requestedBytes==2048);
++        }
++        rx.reset();assert(!IOBufferMemoryDescriptor::live);
++    }
++    // The real DMA helper still rejects malformed device-visible mappings.
++    for(auto f:{High,Cross,Short,Incomplete,NullCPU,Sync}){
++        reset();fault=f;auto rx=std::make_unique<RxBuffers>();
++        assert(rx->prepare() && !strcmp(rx->state.allocation.component,f==Cross?"ring":"index"));
++        assert(!rx->state.allocation.allocatedBuffers && !rx->state.ringOwned);
++        rx.reset();assert(!IOBufferMemoryDescriptor::live);
++    }
++    reset();
++    std::puts("HTT RX allocation passed: real DMA helper, fragmented-memory model, 1023 independent cached/uncached mappings, mapper fallback, ownership guard and precise partial-failure cleanup.");
++}
+--- a/tests/test_recovery.cpp
++++ b/tests/test_recovery.cpp
+@@ -46,7 +46,7 @@
+  good._wmiScan.generation=10;good.fillControlInfo(response);
+  assert(response.length==112 && response.data[32]==3 && !memcmp(response.data+33,"abc",3));
+  assert(Ath10k::wmiReadLE32(response.data+4)==10 && int32_t(Ath10k::wmiReadLE32(response.data+12))==-50);
+- assert(!strcmp(reinterpret_cast<char *>(response.data+68),"0.0.95"));
++ assert(!strcmp(reinterpret_cast<char *>(response.data+68),"0.0.96"));
+  assert(Ath10k::wmiReadLE32(response.data)&512);
+  good._wmiScan.completed=true;good._wmiScan.failed=true;good._wmiScan.cancelRequested=true;good._wmiScan.started=true;
+  good.fillControlInfo(response);assert(Ath10k::wmiReadLE32(response.data+108)==15);
+--- a/tests/test_rx_refill.cpp
++++ b/tests/test_rx_refill.cpp
+@@ -5,8 +5,7 @@
+     return p;
+ }
+ static void completeBuffer(SetupDriver &d,UInt32 id,bool last=true){
+-    auto *data=d._httRecycled[id].allocated()?static_cast<UInt8 *>(d._httRecycled[id].virtualAddress()):
+-        static_cast<UInt8 *>(d._httRxPool.virtualAddress())+2048*id;
++    auto *data=static_cast<UInt8 *>(d._httRxBuffers[id].virtualAddress());
+     Ath10k::htcWriteLE32(data+4,0x80000000);Ath10k::htcWriteLE32(data+56,last?0x8000:0);
+ }
+ int main(){
+@@ -21,7 +20,7 @@
+         UInt32 id=d._rxSetup.bufferIds[d._rxSetup.readIndex];completeBuffer(d,id);
+         d.deliver(1,indication());d.tick(1300+10*i);
+         assert(d._wmiLive.active && d._rxSetup.recycled==i+1 && !d._rxSetup.pendingMPDUs);
+-        assert(!Ath10k::wmiReadLE32(static_cast<UInt8 *>(d._httRecycled[id].virtualAddress())+4));
++        assert(!Ath10k::wmiReadLE32(static_cast<UInt8 *>(d._httRxBuffers[id].virtualAddress())+4));
+         assert(Ath10k::wmiReadLE32(static_cast<UInt8 *>(d._httRxIndex.virtualAddress()))==((1024+i)&2047));
+     }
+     // More than one batch: 64+64+2, no starvation/unbounded drain.
+@@ -62,7 +61,7 @@
+     stalled.releaseWMIRuntime();
+     SetupDriver failure;failure.run();completeBuffer(failure,0);failure._httRxIndex.syncOK=false;failure.resetOK=false;
+     failure.deliver(1,indication());failure.tick(1300);
+-    assert(failure._dmaQuarantine && failure._httRecycled[0].allocated() && !failure._rxSetup.recycled);failure.releaseWMIRuntime();
++    assert(failure._dmaQuarantine && failure._httRxBuffers[0].allocated() && !failure._rxSetup.recycled);failure.releaseWMIRuntime();
+     // Malformed indications must not commit credits or ownership counters.
+     for(unsigned mode=0;mode<4;++mode){
+         Ath10k::RxSetupState s;s.ringOwned=true;Ath10k::HTCCreditState c;c.initialize(2,1792,2);c.reserve(20);
+--- a/tests/test_rx_setup.cpp
++++ b/tests/test_rx_setup.cpp
+@@ -7,13 +7,13 @@
+     bool badBarrier=false,holdCredit=false;
+     SetupDriver(){
+         _rxSetup={};
+-        for(unsigned i=0;i<1023;++i){_httRecycled[i].isAllocated=false;_httRecycled[i].iovm=0x1000000+4096*i;}
++        for(unsigned i=0;i<1023;++i){_httRxBuffers[i].isAllocated=false;_httRxBuffers[i].iovm=0x1000000+4096*i;}
+         _htcHTTData.connected=true;_htcHTTData.endpoint=1;
+         _htcHTTData.uplinkPipe=4;_htcHTTData.downlinkPipe=1;
+         _htcHTTData.maxMessageSize=256;_htcHTTData.creditFlowEnabled=false;
+         _ceSrcRings[4].allocate(8192*8,8,nullptr);
+         _httTxBuffer.iovm=0x200000;_httRxIndex.iovm=0x300000;
+-        _httRxRing.iovm=0x400000;_httRxPool.iovm=0x500000;
++        _httRxRing.iovm=0x400000;
+         auto previous=_regs.tx3Consume;
+         _regs.tx3Consume=[this,previous](){
+             if(!_rxSetup.attempted || _rxSetup.stage>=3){previous();return;}
+@@ -48,7 +48,7 @@
+                 for(unsigned i=0;i<10;++i)assert(Ath10k::htcReadLE16(p+28+2*i)==offsets[i]);
+                 const auto *ring=static_cast<UInt8 *>(_httRxRing.virtualAddress());
+                 assert(Ath10k::wmiReadLE32(static_cast<UInt8 *>(_httRxIndex.virtualAddress()))==1023);
+-                for(unsigned i=0;i<2048;++i)assert(Ath10k::wmiReadLE32(ring+4*i)==(i<1023?0x500000+2048*i:0));
++                for(unsigned i=0;i<2048;++i)assert(Ath10k::wmiReadLE32(ring+4*i)==(i<1023?0x1000000+4096*i:0));
+             }else {assert(_rxSetup.stage==5 && desc->nbytes==11 && p[8]==5 && p[9]==64 && p[10]==3);}
+         };
+     }
+@@ -64,9 +64,9 @@
+     good.deliver(2,mgmtPacket());good.tick(1260);assert(good._wmiScan.mgmtCount==1);
+     good.deliver(1,{1,0,4,0,0,0,0,0,8,0,0,0});good.tick(1270);
+     assert(good._rxSetup.messages==2 && good._rxSetup.lastType==8);
+-    auto *pool=static_cast<UInt8 *>(good._httRxPool.virtualAddress());
+-    Ath10k::htcWriteLE32(pool+4,0x80000000);assert(!good.sampleHTTRxPool() && good._rxSetup.rxDone==1);
+-    for(unsigned i=1;i<1023;++i)Ath10k::htcWriteLE32(pool+i*2048+4,0x80000000);
++    auto *first=static_cast<UInt8 *>(good._httRxBuffers[0].virtualAddress());
++    Ath10k::htcWriteLE32(first+4,0x80000000);assert(!good.sampleHTTRxPool() && good._rxSetup.rxDone==1);
++    for(unsigned i=1;i<1023;++i)Ath10k::htcWriteLE32(static_cast<UInt8 *>(good._httRxBuffers[i].virtualAddress())+4,0x80000000);
+     assert(!strcmp(good.sampleHTTRxPool(),"htt-diagnostic-pool-exhausted"));
+     good._wmiLive.lastMaintenanceMs=280;good.tick(1280);assert(!good._wmiLive.active && good.resets==1 && !good._rxSetup.ringOwned);
+     good.releaseWMIRuntime();
+@@ -84,10 +84,10 @@
+     assert(failed._dmaQuarantine && failed._rxSetup.ringOwned && failed._rxSetup.txOwned && !failed.scans);
+     assert(failed.serviceRxSetup(1260));
+     failed.releaseWMIRuntime();assert(failed._rxSetup.ringOwned);
+-    SetupDriver alloc;alloc._httRxPool.allocationFails=true;alloc.run();
+-    assert(!alloc.scans && !alloc._rxSetup.ringOwned && !strcmp(alloc._rxSetup.status,"htt-rx-allocation"));alloc.releaseWMIRuntime();
+-    SetupDriver span;span._httRxPool.iovm=0xfffff800ULL;span.run();
+-    assert(!span.scans && !strcmp(span._rxSetup.status,"htt-rx-address"));span.releaseWMIRuntime();
++    SetupDriver alloc;alloc._httRxBuffers[513].allocationFails=true;alloc.run();
++    assert(!alloc.scans && !alloc._rxSetup.ringOwned && !strcmp(alloc._rxSetup.status,"htt-rx-buffer-allocation"));alloc.releaseWMIRuntime();
++    SetupDriver span;span._httRxBuffers[513].iovm=0xfffffc00ULL;span.run();
++    assert(!span.scans && !strcmp(span._rxSetup.status,"htt-rx-buffer-address"));span.releaseWMIRuntime();
+     UInt8 f[49],mac[]={2,1,2,3,4,5};memset(f,0xa5,sizeof(f));
+     assert(Ath10k::buildRxSetup(f,48,4,2,1,mac,0x300000,0x400000)==48 && f[48]==0xa5);
+     assert(!Ath10k::buildRxSetup(f,47,4,2,1,mac,0x300000,0x400000));
+--- /dev/null
++++ b/validation/board-0.0.96.log
+@@ -0,0 +1,42 @@
++Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
++Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++test_board2_optional_and_api1_is_chip_specific (test_payload.PayloadTests.test_board2_optional_and_api1_is_chip_specific) ... ok
++test_catalog_aliases_and_unselected_corruption (test_payload.PayloadTests.test_catalog_aliases_and_unselected_corruption) ... ok
++test_exact_not_prefix_match (test_payload.PayloadTests.test_exact_not_prefix_match) ... ok
++test_fallback_rejects_corrupt_container_and_foreign_firmware (test_payload.PayloadTests.test_fallback_rejects_corrupt_container_and_foreign_firmware) ... ok
++test_firmware_rejects_missing_duplicate_codeswap_wrong_ops (test_payload.PayloadTests.test_firmware_rejects_missing_duplicate_codeswap_wrong_ops) ... ok
++test_known_board_hashes (test_payload.PayloadTests.test_known_board_hashes) ... ok
++test_missing_duplicate_wrong_size (test_payload.PayloadTests.test_missing_duplicate_wrong_size) ... ok
++test_otp_feature_bit (test_payload.PayloadTests.test_otp_feature_bit) ... ok
++test_prepare_is_deterministic_and_validates_before_writes (test_payload.PayloadTests.test_prepare_is_deterministic_and_validates_before_writes) ... ok
++test_qca9377_profile (test_payload.PayloadTests.test_qca9377_profile) ... ok
++test_real_inputs (test_payload.PayloadTests.test_real_inputs) ... ok
++test_segmented_image_validation (test_payload.PayloadTests.test_segmented_image_validation) ... ok
++test_skip_clock_feature_bit (test_payload.PayloadTests.test_skip_clock_feature_bit) ... ok
++test_truncated_and_hostile_lengths (test_payload.PayloadTests.test_truncated_and_hostile_lengths) ... ok
++
++----------------------------------------------------------------------
++Ran 14 tests in 1.490s
++
++OK
++Prepared QCA9377/hw1.1: 0 board keys, 1 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
++Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
++Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
++Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++CE4 production allocator/effective-config regression passed (default, 3 fallbacks, clean failure).
++DMA production helper passed: low32/default and high-physical/IOMMU paths, split bounce segments, bounded fallback, span/offset guards, cache/sync and 14 failure cleanups.
++Board regression passed: dma_policy
++Board catalog passed: 114 exact keys (12 variants), Dell/Killer/Lenovo hashes, shared firmware, deduplicated boards, chip fallback and missing-board/ROM guards.
++Board regression passed: board_catalog
++PLL passed: actual BMI read/write ABI, 8 efuse crystals for 6174/9377, independent register/RAM vectors, 20 failure stops, bounded timeout, closed-BMI and profile guards.
++Board regression passed: pll
++PLL RAM integration passed: original board guard reproduced, actual PLL/helper/BMI send/CE0 used for 6174 and 9377; three exact words before board upload, 14 refusal cases, timeout/doorbell uncertainty and DMA sync failures.
++Board regression passed: pll_memory
++Board regression passed: board_flow
++BMI identity passed: actual GET_TARGET_INFO rejects truncated/zero/wrong QCA9377 identity and transport failure; no board/OTP/firmware writes.
++Board regression passed: bmi_identity
++Board regression passed: qca9377_flow
++Automatic board-selection host tests passed; physical hardware was not exercised.
+--- /dev/null
++++ b/validation/python-0.0.96.log
+@@ -0,0 +1,44 @@
++test_explicit_configuration_and_disable (test_connection_config.ConnectionConfigTests.test_explicit_configuration_and_disable) ... ok
++test_invalid_input_does_not_modify_plist (test_connection_config.ConnectionConfigTests.test_invalid_input_does_not_modify_plist) ... ok
++test_control_and_resets_have_bounded_frames (test_kernel_stack.KernelStackTests.test_control_and_resets_have_bounded_frames) ... ok
++test_captured_probe (test_kext_symbols.SymbolTests.test_captured_probe) ... ok
++test_defined_probe_and_kernel_import (test_kext_symbols.SymbolTests.test_defined_probe_and_kernel_import) ... ok
++test_other_weak_and_strong_probe (test_kext_symbols.SymbolTests.test_other_weak_and_strong_probe) ... ok
++test_board2_optional_and_api1_is_chip_specific (test_payload.PayloadTests.test_board2_optional_and_api1_is_chip_specific) ... ok
++test_catalog_aliases_and_unselected_corruption (test_payload.PayloadTests.test_catalog_aliases_and_unselected_corruption) ... ok
++test_exact_not_prefix_match (test_payload.PayloadTests.test_exact_not_prefix_match) ... ok
++test_fallback_rejects_corrupt_container_and_foreign_firmware (test_payload.PayloadTests.test_fallback_rejects_corrupt_container_and_foreign_firmware) ... ok
++test_firmware_rejects_missing_duplicate_codeswap_wrong_ops (test_payload.PayloadTests.test_firmware_rejects_missing_duplicate_codeswap_wrong_ops) ... ok
++test_known_board_hashes (test_payload.PayloadTests.test_known_board_hashes) ... ok
++test_missing_duplicate_wrong_size (test_payload.PayloadTests.test_missing_duplicate_wrong_size) ... ok
++test_otp_feature_bit (test_payload.PayloadTests.test_otp_feature_bit) ... ok
++test_prepare_is_deterministic_and_validates_before_writes (test_payload.PayloadTests.test_prepare_is_deterministic_and_validates_before_writes) ... ok
++test_qca9377_profile (test_payload.PayloadTests.test_qca9377_profile) ... ok
++test_real_inputs (test_payload.PayloadTests.test_real_inputs) ... ok
++test_segmented_image_validation (test_payload.PayloadTests.test_segmented_image_validation) ... ok
++test_skip_clock_feature_bit (test_payload.PayloadTests.test_skip_clock_feature_bit) ... ok
++test_truncated_and_hostile_lengths (test_payload.PayloadTests.test_truncated_and_hostile_lengths) ... ok
++test_both_boards_and_atomic_invalid_input (test_regulatory_config.RegulatoryConfigTests.test_both_boards_and_atomic_invalid_input) ... ok
++test_failed_make_does_not_copy_stale_binary (test_xcode_build.XcodeBuildTests.test_failed_make_does_not_copy_stale_binary) ... ok
++test_missing_or_empty_executable_fails (test_xcode_build.XcodeBuildTests.test_missing_or_empty_executable_fails) ... ok
++test_native_product_gets_executable_without_overwriting_plist (test_xcode_build.XcodeBuildTests.test_native_product_gets_executable_without_overwriting_plist) ... ok
++test_previous_lipo_order_is_rejected (test_xcode_build.XcodeBuildTests.test_previous_lipo_order_is_rejected) ... ok
++test_project_declares_native_product_and_output (test_xcode_build.XcodeBuildTests.test_project_declares_native_product_and_output) ... ok
++test_same_source_and_product_path (test_xcode_build.XcodeBuildTests.test_same_source_and_product_path) ... ok
++test_wrong_architecture_fails_before_copy (test_xcode_build.XcodeBuildTests.test_wrong_architecture_fails_before_copy) ... ok
++
++----------------------------------------------------------------------
++Ran 28 tests in 2.902s
++
++OK
++Production control/reset paths passed on 16384-byte host thread stack.
++-O0 maximum measured frame: 976 bytes
++Production control/reset paths passed on 16384-byte host thread stack.
++-O2 maximum measured frame: 944 bytes
++Prepared QCA9377/hw1.1: 0 board keys, 1 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
++Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
++Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
++Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
+--- /dev/null
++++ b/validation/rx-recovery-0.0.96.json
+@@ -0,0 +1,37 @@
++{
++  "version": "0.0.96",
++  "status": "fix-candidate-hardware-validation-pending",
++  "date": "2026-12-01",
++  "base_archive_sha256": "aa20ee472c69a77cea43e42679f8822342435b82613835fbd0be01c23b856d61",
++  "base_library_version": "2",
++  "toolchain": "c++ (Debian 14.2.0-19) 14.2.0",
++  "tests": [
++    {
++      "command": "ATH10K_HOST_TEST_OPT=-O1 sh tests/run-rx-tests.sh",
++      "result": "passed",
++      "asan": true,
++      "ubsan": true,
++      "scope": "production DMA/RX and runtime/ownership methods with IOKit mocks"
++    },
++    {
++      "command": "sh tests/run-board-tests.sh",
++      "result": "passed",
++      "asan": true,
++      "ubsan": true
++    },
++    {
++      "command": "python3 -m unittest discover -s tests -p 'test_*.py' -v",
++      "result": "passed",
++      "tests": 28,
++      "xcode_staging_stub_tests": 7
++    }
++  ],
++  "full_run_tests_sh": "not run for this revision; focused RX/recovery, board and Python suites run",
++  "native_macos_build": "not available in this Linux environment",
++  "hardware_sleep_wake": "pending on affected laptop",
++  "firmware_and_payload_headers": "unchanged from 0.0.95",
++  "notes": [
++    "Physical fragmentation is a hypothesis; old htt-rx-allocation combined index, ring and payload failures.",
++    "The new preparation helper uses production DMA buffers under a simulated allocation-size limit; this is not a hardware trace."
++  ]
++}
+--- /dev/null
++++ b/validation/rx-recovery-0.0.96.log
+@@ -0,0 +1,16 @@
++DMA production helper passed: low32/default and high-physical/IOMMU paths, split bounce segments, bounded fallback, span/offset guards, cache/sync and 14 failure cleanups.
++RX/recovery regression passed: dma_policy
++HTT RX allocation passed: real DMA helper, fragmented-memory model, 1023 independent cached/uncached mappings, mapper fallback, ownership guard and precise partial-failure cleanup.
++RX/recovery regression passed: htt_rx_buffers
++RX/recovery regression passed: rx_setup
++RX/recovery regression passed: rx_refill
++RX/recovery regression passed: connection
++RX/recovery regression passed: control
++RX/recovery regression passed: recovery
++RX/recovery regression passed: power
++RX/recovery regression passed: runtime_irq
++RX/recovery regression passed: rx_reserve
++DMA radio release passed: all five command owners block unverified release, PCI bus master verified, failed disable retains mappings.
++RX/recovery regression passed: dma_radio
++HTT RX allocation passed: real DMA helper, fragmented-memory model, 1023 independent cached/uncached mappings, mapper fallback, ownership guard and precise partial-failure cleanup.
++HTT RX host regressions passed; macOS hardware sleep/wake was not exercised.

@@ -79,7 +79,7 @@ bool Ath10kPCIDevice::start(IOService *provider)
     if(auto *timeout=OSDynamicCast(OSNumber,getProperty("Ath10kBeaconTimeoutMs"))){
         const UInt32 value=timeout->unsigned32BitValue();_connection.beaconTimeoutMs=value>=10000 && value<=120000?value:30000;
     }
-    IOLog("Ath10kMac: start v0.0.94 (STA HT/VHT, secure RX and Ethernet traffic)\n");
+    IOLog("Ath10kMac: start v0.0.96 (STA HT/VHT, secure RX and Ethernet traffic)\n");
 
     if (!super::start(provider)) {
         IOLog("Ath10kMac: super::start failed\n");
@@ -124,7 +124,7 @@ bool Ath10kPCIDevice::start(IOService *provider)
     validateRegisterLayer();
     dumpHardwareCandidates();
 
-    // 0.0.94 probes for a device-specific IOMapper, but a null result is valid
+    // 0.0.96 probes for a device-specific IOMapper, but a null result is valid
     // on systems without an iommu-parent. IODMACommand::kMapped is still used
     // with the default/null mapper path, and all potentially double-buffered
     // memory is explicitly synchronized around DMA ownership changes.
@@ -234,8 +234,8 @@ void Ath10kPCIDevice::stop(IOService *provider)
         _wmiRxBuffer.release();
         _wmiTxBuffer.release();
         for(auto &memory:_wmiHostMemory)memory.release();
-        for(auto &buffer:_httRecycled)buffer.release();
-        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();_httRxPool.release();
+        for(auto &buffer:_httRxBuffers)buffer.release();
+        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();
         _connectionCommand.release();_packetBuffer.release();_packetCommand.release();_packetFragments.release();
         for(auto &buffers:_dataBuffers){buffers.payload.release();buffers.command.release();buffers.fragments.release();}
         _dmaTestBuffer.release();
@@ -293,8 +293,8 @@ void Ath10kPCIDevice::free()
         _wmiRxBuffer.release();
         _wmiTxBuffer.release();
         for(auto &memory:_wmiHostMemory)memory.release();
-        for(auto &buffer:_httRecycled)buffer.release();
-        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();_httRxPool.release();
+        for(auto &buffer:_httRxBuffers)buffer.release();
+        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();
         _connectionCommand.release();_packetBuffer.release();_packetCommand.release();_packetFragments.release();
         for(auto &buffers:_dataBuffers){buffers.payload.release();buffers.command.release();buffers.fragments.release();}
         _dmaTestBuffer.release();
@@ -1070,6 +1070,22 @@ void Ath10kPCIDevice::publishWMIRuntimeProperties()
     setProperty("Ath10kRxSetupStage",_rxSetup.stage,32);
     setProperty("Ath10kRxSetupStatus",_rxSetup.status);
     setProperty("Ath10kRxSetupTransportSucceeded",_rxSetup.completed);
+    const auto &rxAllocation=_rxSetup.allocation;
+    setProperty("Ath10kHTTRxAllocationStatus",rxAllocation.status);
+    setProperty("Ath10kHTTRxAllocationComponent",rxAllocation.component);
+    setProperty("Ath10kHTTRxAllocationFailure",rxAllocation.failure);
+    setProperty("Ath10kHTTRxAllocationFailureDetail",rxAllocation.detail);
+    setProperty("Ath10kHTTRxAllocatedBuffers",rxAllocation.allocatedBuffers,32);
+    setProperty("Ath10kHTTRxAllocationFailureBuffer",rxAllocation.bufferId,32);
+    setProperty("Ath10kHTTRxAllocationBackingAttempts",rxAllocation.backingAttempts,32);
+    setProperty("Ath10kHTTRxAllocationRequestedBytes",rxAllocation.requestedBytes,64);
+    setProperty("Ath10kHTTRxAllocationPhysicalMask",rxAllocation.physicalMask,64);
+    setProperty("Ath10kHTTRxAllocationPhysical",rxAllocation.physical,64);
+    setProperty("Ath10kHTTRxAllocationDMAAddress",rxAllocation.address,64);
+    setProperty("Ath10kHTTRxAllocationSegmentLength",rxAllocation.segmentLength,64);
+    setProperty("Ath10kHTTRxAllocationEndOffset",rxAllocation.endOffset,64);
+    setProperty("Ath10kHTTRxAllocationSegmentCount",rxAllocation.segmentCount,32);
+    setProperty("Ath10kHTTRxAllocationIOReturn",rxAllocation.ioReturn,32);
     setProperty("Ath10kRxFilterBarrierReplied",_filterEcho.replyReceived);
     setProperty("Ath10kHTTVersionMajor",_rxSetup.major,32);
     setProperty("Ath10kHTTVersionMinor",_rxSetup.minor,32);
@@ -2004,26 +2020,14 @@ const char *Ath10kPCIDevice::serviceRxSetup(UInt64 nowMs)
     auto &buffer=ce==3?_wmiTxBuffer:_httTxBuffer;
     if(!s.submitted){
         if(s.stage==4){
-            // One diagnostic pool, never recycled or rewritten while DMA is live.
-            const UInt64 poolBytes=UInt64(Ath10k::kHTTRxPosted)*Ath10k::kHTTRxBufferBytes;
-            if(!_httRxIndex.allocate(8,8,_dmaMapper) ||
-               !_httRxRing.allocate(Ath10k::kHTTRingEntries*4,8,_dmaMapper) ||
-               !_httRxPool.allocate(poolBytes,128,_dmaMapper,Ath10kDMABuffer::Role::Payload))return "htt-rx-allocation";
-            if(!Ath10k::dmaSpan32(_httRxPool.dmaAddress(),poolBytes) ||
-               !Ath10k::dmaSpan32(_httRxRing.dmaAddress(),_httRxRing.length()) ||
-               !Ath10k::dmaSpan32(_httRxIndex.dmaAddress(),_httRxIndex.length()))return "htt-rx-address";
-            auto *ring=static_cast<UInt8 *>(_httRxRing.virtualAddress());
-            auto *pool=static_cast<UInt8 *>(_httRxPool.virtualAddress());
-            bzero(ring,static_cast<size_t>(_httRxRing.length()));
-            bzero(pool,static_cast<size_t>(poolBytes));
-            for(UInt32 i=0;i<Ath10k::kHTTRxPosted;++i){
-                s.bufferIds[i]=static_cast<UInt16>(i);
-                s.addresses[i]=static_cast<UInt32>(_httRxPool.dmaAddress()+UInt64(i)*Ath10k::kHTTRxBufferBytes);
+            if(const char *error=Ath10k::prepareHTTRxBuffers(s,_httRxIndex,_httRxRing,_httRxBuffers,_dmaMapper)){
+                const auto &a=s.allocation;
+                IOLog("Ath10kMac: HTT RX allocation stopped component=%s status=%s buffer=%u allocated=%u reason=%s detail=%s bytes=%llu dma=0x%llx segment=%llu attempts=%u result=0x%08x\n",
+                      a.component,a.status,a.bufferId,a.allocatedBuffers,a.failure,a.detail,
+                      static_cast<unsigned long long>(a.requestedBytes),static_cast<unsigned long long>(a.address),
+                      static_cast<unsigned long long>(a.segmentLength),a.backingAttempts,a.ioReturn);
+                return error;
             }
-            for(UInt32 i=0;i<Ath10k::kHTTRxPosted;++i)
-                Ath10k::htcWriteLE32(ring+4*i,static_cast<UInt32>(_httRxPool.dmaAddress()+UInt64(i)*Ath10k::kHTTRxBufferBytes));
-            Ath10k::htcWriteLE32(static_cast<UInt8 *>(_httRxIndex.virtualAddress()),Ath10k::kHTTRxPosted);
-            if(!_httRxPool.syncForDevice() || !_httRxRing.syncForDevice() || !_httRxIndex.syncForDevice())return "htt-rx-sync";
         }
         Ath10k::CESnapshot snap{};
         const UInt32 entries=ceHostConfig(ce).srcEntries;
@@ -2078,12 +2082,12 @@ const char *Ath10kPCIDevice::serviceRxSetup(UInt64 nowMs)
 
 const char *Ath10kPCIDevice::serviceHTTRx()
 {
-    auto &s=_rxSetup;UInt32 processed=0;bool poolSynced=false;
+    auto &s=_rxSetup;UInt32 processed=0;
     bool waitingForDone=false;
     if(s.pendingMPDUs>s.pendingHigh)s.pendingHigh=s.pendingMPDUs;
     if(s.pendingMPDUs)++s.batchCalls;
     while(s.pendingMPDUs && processed<Ath10k::kHTTRxBudget){
-        const char *error=serviceHTTRxOne(poolSynced);
+        const char *error=serviceHTTRxOne();
         if(error){
             // Missing DONE is not proof of completed DMA. Keep ownership and
             // indices unchanged, retry on the next tick, but stop safely if
@@ -2111,7 +2115,7 @@ const char *Ath10kPCIDevice::serviceHTTRx()
     return nullptr;
 }
 
-const char *Ath10kPCIDevice::serviceHTTRxOne(bool &poolSynced)
+const char *Ath10kPCIDevice::serviceHTTRxOne()
 {
     auto &s=_rxSetup;
     if(!s.pendingMPDUs)return nullptr;
@@ -2131,15 +2135,11 @@ const char *Ath10kPCIDevice::serviceHTTRxOne(bool &poolSynced)
     bzero(_rxServiceData,sizeof(_rxServiceData));
     auto bufferData=[&](UInt16 id)->const UInt8 *{
         for(UInt32 i=0;i<count;++i)if(ids[i]==id && _rxServiceData[i])return _rxServiceData[i];
-        if(_httRecycled[id].allocated()){
-            // The recycled mapping is a distinct IODMACommand/bounce buffer.
-            // A previous syncForDevice() only made the buffer visible to the
-            // device; it does not invalidate the CPU view after RX DMA.
-            if(!_httRecycled[id].syncFromDevice())return static_cast<const UInt8 *>(nullptr);
-            return static_cast<const UInt8 *>(_httRecycled[id].virtualAddress());
-        }
-        if(!poolSynced){if(!_httRxPool.syncFromDevice())return static_cast<const UInt8 *>(nullptr);poolSynced=true;}
-        return static_cast<const UInt8 *>(_httRxPool.virtualAddress())+UInt64(id)*Ath10k::kHTTRxBufferBytes;
+        auto &buffer=_httRxBuffers[id];
+        // Synchronize this mapping only, including its first completion. Never
+        // copy stale CPU bytes over a device-owned neighbour's bounce buffer.
+        if(!buffer.allocated() || !buffer.syncFromDevice())return static_cast<const UInt8 *>(nullptr);
+        return static_cast<const UInt8 *>(buffer.virtualAddress());
     };
     while(logical<kServiceBuffers && !last){
         const UInt32 firstSlot=(s.readIndex+count)&(Ath10k::kHTTRingEntries-1);
@@ -2221,13 +2221,11 @@ const char *Ath10kPCIDevice::serviceHTTRxOne(bool &poolSynced)
         if(chainCounts[n])_connection.rxChainedBuffers+=chainCounts[n];
     }
     finishNetworkRX();
-    // Original contiguous pool stays mapped and is never rewritten. Each buffer
-    // migrates to a separate DMA mapping after its first explicit completion.
-    // This avoids synchronizing CPU zeros over still-device-owned neighbours
-    // when IODMACommand uses a bounce buffer for the original pool.
+    // Every buffer was mapped before RX_RING_CFG. Reuse it only after the
+    // explicit completion and DONE checks above; no allocation in the RX path.
     for(UInt32 n=0;n<count;++n){
-        auto &buffer=_httRecycled[ids[n]];
-        if(!buffer.allocated() && !buffer.allocate(Ath10k::kHTTRxBufferBytes,128,_dmaMapper,Ath10kDMABuffer::Role::Payload))return "htt-refill-allocation";
+        auto &buffer=_httRxBuffers[ids[n]];
+        if(!buffer.allocated())return "htt-refill-buffer-missing";
         if(!Ath10k::dmaSpan32(buffer.dmaAddress(),Ath10k::kHTTRxBufferBytes))return "htt-refill-address";
         bzero(buffer.virtualAddress(),Ath10k::kHTTRxBufferBytes);
         if(!buffer.syncForDevice())return "htt-refill-buffer-sync";
@@ -2235,7 +2233,7 @@ const char *Ath10kPCIDevice::serviceHTTRxOne(bool &poolSynced)
     auto *ring=static_cast<UInt8 *>(_httRxRing.virtualAddress());
     for(UInt32 n=0;n<count;++n){
         UInt32 slot=(s.writeIndex+n)&(Ath10k::kHTTRingEntries-1);
-        Ath10k::htcWriteLE32(ring+4*slot,static_cast<UInt32>(_httRecycled[ids[n]].dmaAddress()));
+        Ath10k::htcWriteLE32(ring+4*slot,static_cast<UInt32>(_httRxBuffers[ids[n]].dmaAddress()));
         s.bufferIds[slot]=ids[n];
     }
     if(!_httRxRing.syncForDevice())return "htt-refill-ring-sync";
@@ -2246,7 +2244,7 @@ const char *Ath10kPCIDevice::serviceHTTRxOne(bool &poolSynced)
     s.writeIndex=next;s.readIndex=(s.readIndex+count)&(Ath10k::kHTTRingEntries-1);
     s.statusRead=(s.statusRead+metadataConsumed)&(Ath10k::kHTTRingEntries-1);
     for(UInt32 n=0;n<count;++n){
-        s.addresses[ids[n]]=static_cast<UInt32>(_httRecycled[ids[n]].dmaAddress());
+        s.addresses[ids[n]]=static_cast<UInt32>(_httRxBuffers[ids[n]].dmaAddress());
         s.addressPending[ids[n]]=false;
     }
     s.recycled+=count;
@@ -2259,15 +2257,11 @@ const char *Ath10kPCIDevice::serviceHTTRxOne(bool &poolSynced)
 const char *Ath10kPCIDevice::sampleHTTRxPool()
 {
     if(!_rxSetup.ringOwned)return nullptr;
-    if(!_httRxPool.allocated() || !_httRxPool.syncFromDevice())return "htt-pool-read-sync";
-    const auto *pool=static_cast<const UInt8 *>(_httRxPool.virtualAddress());
     UInt32 done=0;
     for(UInt32 i=0;i<Ath10k::kHTTRxPosted;++i){
-        const UInt8 *data=pool+UInt64(i)*Ath10k::kHTTRxBufferBytes;
-        if(_httRecycled[i].allocated()){
-            if(!_httRecycled[i].syncFromDevice())return "htt-pool-buffer-sync";
-            data=static_cast<const UInt8 *>(_httRecycled[i].virtualAddress());
-        }
+        auto &buffer=_httRxBuffers[i];
+        if(!buffer.allocated() || !buffer.syncFromDevice())return "htt-pool-buffer-sync";
+        const auto *data=static_cast<const UInt8 *>(buffer.virtualAddress());
         if(Ath10k::wmiReadLE32(data+4)&0x80000000u)++done;
     }
     _rxSetup.rxDone=done;
@@ -2691,7 +2685,7 @@ void Ath10kPCIDevice::validateRegisterLayer()
     IOLog("Ath10kMac: MMIO layer attached=%s length=0x%llx\n",
           _regs.attached() ? "yes" : "no",
           (unsigned long long)_regs.length());
-    IOLog("Ath10kMac: MMIO policy=QCA6174 Host Interest + board/OTP/WLAN + BMI_DONE + HTC READY + Phase 3 HTC services in 0.0.94\n");
+    IOLog("Ath10kMac: MMIO policy=QCA6174 Host Interest + board/OTP/WLAN + BMI_DONE + HTC READY + Phase 3 HTC services in 0.0.96\n");
 
     if (!_regs.valid32(0))
         IOLog("Ath10kMac: ERROR BAR0 cannot satisfy even a 32-bit MMIO access\n");
@@ -2875,8 +2869,8 @@ void Ath10kPCIDevice::clearTargetProbeState()
     _wmiRxBuffer.release();
         _wmiTxBuffer.release();
         for(auto &memory:_wmiHostMemory)memory.release();
-        for(auto &buffer:_httRecycled)buffer.release();
-        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();_httRxPool.release();
+        for(auto &buffer:_httRxBuffers)buffer.release();
+        _httTxBuffer.release();_httRxIndex.release();_httRxRing.release();
     _boot = Ath10k::BootState{};
     _bmiAttempted = false;
     _bmiSucceeded = false;
@@ -3088,7 +3082,7 @@ bool Ath10kPCIDevice::coldResetTarget()
     }
 
     // Do not issue a target MMIO read here. Linux's cold-reset path also
-    // returns after the second delay; 0.0.94 verifies the released bit only
+    // returns after the second delay; 0.0.96 verifies the released bit only
     // after reacquiring target wake in probeTarget().
     _coldResetSucceeded = true;
     IOLog("Ath10kMac: cold reset pulse COMPLETE; post-reset readback deferred until wake reacquire\n");
@@ -4109,7 +4103,7 @@ bool Ath10kPCIDevice::runCE7DiagnosticReadTest()
         return false;
     }
 
-    // One reusable DMA buffer. 0.0.94 accepts a null device mapper and relies
+    // One reusable DMA buffer. 0.0.96 accepts a null device mapper and relies
     // on IODMACommand::kMapped plus explicit synchronize() calls so internal
     // double-buffering remains coherent with CPU-visible memory.
     if (!_dmaMapperReady) {
@@ -6602,14 +6596,14 @@ bool Ath10kPCIDevice::probeTarget()
         IOLog("Ath10kMac: WMI bootstrap status=%s service-ready=%s safe-reset=%s; inspect WMIRuntimeActive for live receiver\n",
               _wmi.status, _wmi.serviceReady ? "yes" : "no", quiesceOk ? "yes" : "no");
     else if (runtimeOk)
-        IOLog("Ath10kMac: NOTE 0.0.94 Phase 3 step 2 active: HTC reserved control, WMI_CONTROL and HTT_DATA endpoints connected; SETUP_COMPLETE deferred until CE2/WMI RX; data TX disabled\n");
+        IOLog("Ath10kMac: NOTE 0.0.96 Phase 3 step 2 active: HTC reserved control, WMI_CONTROL and HTT_DATA endpoints connected; SETUP_COMPLETE deferred until CE2/WMI RX; data TX disabled\n");
     else if (_htcAttempted && !htcOk)
-        IOLog("Ath10kMac: NOTE 0.0.94 HTC service setup incomplete status=%s; target was safely reset=%s\n",
+        IOLog("Ath10kMac: NOTE 0.0.96 HTC service setup incomplete status=%s; target was safely reset=%s\n",
               _htcStatus, quiesceOk ? "yes" : "no");
     else if (complete)
-        IOLog("Ath10kMac: NOTE 0.0.94 received valid HTC READY then safe reset. Firmware is no longer running; HTC service setup/WMI/HTT and Wi-Fi interface are not active\n");
+        IOLog("Ath10kMac: NOTE 0.0.96 received valid HTC READY then safe reset. Firmware is no longer running; HTC service setup/WMI/HTT and Wi-Fi interface are not active\n");
     else
-        IOLog("Ath10kMac: NOTE 0.0.94 milestone incomplete; inspect Host Interest, board, OTP, WLAN, BOOT/HTC, CE/IRQ runtime and quiesce telemetry\n");
+        IOLog("Ath10kMac: NOTE 0.0.96 milestone incomplete; inspect Host Interest, board, OTP, WLAN, BOOT/HTC, CE/IRQ runtime and quiesce telemetry\n");
 
     return complete;
 }
@@ -7102,7 +7096,7 @@ void Ath10kPCIDevice::publishDiagnosticProperties()
     setProperty("Ath10kOTPMilestoneSucceeded", _otpDownloadSucceeded && _otpExecuteSucceeded &&
                 _otpResultAccepted && (_bmiQuiesceSucceeded || _runtimeActive) && !_dmaQuarantine);
     setProperty("Ath10kBMIDoneSent", _boot.doneSent);
-    setProperty("Ath10kDriverVersion", "0.0.94");
+    setProperty("Ath10kDriverVersion", "0.0.96");
     setProperty("Ath10kHTCAttempted", _htcAttempted);
     setProperty("Ath10kWMIInitStatus",_wmiInit.status);
     setProperty("Ath10kWMIInitSubmitted",_wmiInit.submitted);
@@ -7310,6 +7304,18 @@ void Ath10kPCIDevice::publishDiagnosticProperties()
     setProperty("Ath10kCE4RingFallbackUsed", _ce4RingFallbackUsed);
     setProperty("Ath10kCE4RingLastAllocationFailure", _ce4RingLastAllocationFailure);
     setProperty("Ath10kCE4RingFirstAllocationFailure", _ce4RingFirstAllocationFailure);
+    const auto &ce4DMAFailure = _ceSrcRings[4].allocationFailureEvidence();
+    setProperty("Ath10kCE4RingDMABackingAttempts", (UInt64)_ceSrcRings[4].allocationAttempts(), 32);
+    setProperty("Ath10kCE4RingDMAPhysicalMask", _ceSrcRings[4].allocationPhysicalMask(), 64);
+    setProperty("Ath10kCE4RingDMAFailureDetail", ce4DMAFailure.detail);
+    setProperty("Ath10kCE4RingDMAFailurePhysicalMask", ce4DMAFailure.physicalMask, 64);
+    setProperty("Ath10kCE4RingDMAFailurePhysical", ce4DMAFailure.physical, 64);
+    setProperty("Ath10kCE4RingDMAFailureAddress", ce4DMAFailure.address, 64);
+    setProperty("Ath10kCE4RingDMAFailureSegmentLength", ce4DMAFailure.segmentLength, 64);
+    setProperty("Ath10kCE4RingDMAFailureRequestedBytes", ce4DMAFailure.requestedBytes, 64);
+    setProperty("Ath10kCE4RingDMAFailureEndOffset", ce4DMAFailure.endOffset, 64);
+    setProperty("Ath10kCE4RingDMAFailureSegmentCount", (UInt64)ce4DMAFailure.segmentCount, 32);
+    setProperty("Ath10kCE4RingDMAFailureIOReturn", (UInt64)(UInt32)ce4DMAFailure.result, 32);
     setProperty("Ath10kCERingProgramAttempted", _ceRingProgramAttempted);
     setProperty("Ath10kCERingProgramSucceeded", _ceRingProgramSucceeded);
     setProperty("Ath10kCERingRestoreSucceeded", _ceRingRestoreSucceeded);

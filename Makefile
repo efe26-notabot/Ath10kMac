@@ -89,6 +89,7 @@ $(BUILD_DIR)/experiment-config: FORCE | $(BUILD_DIR)
 $(OBJS): Makefile $(BUILD_DIR)/experiment-config
 $(OBJS): src/kext/Ath10kMulticast.hpp src/kext/Ath10kConnection.hpp src/shared/Ath10kControl.hpp
 $(OBJS): src/kext/Ath10kRuntimePower.hpp src/kext/Ath10kFirmwareStats.hpp
+$(BUILD_DIR)/Ath10kPCIDevice.o: src/kext/Ath10kRxBuffers.hpp
 
 $(OUT_BIN): Makefile $(OBJS) Ath10kMac.kext/Contents/Info.plist
 	@mkdir -p "$(OUT_KEXT)/Contents/MacOS"

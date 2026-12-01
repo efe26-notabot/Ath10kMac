@@ -1,0 +1,16 @@
+DMA production helper passed: low32/default and high-physical/IOMMU paths, split bounce segments, bounded fallback, span/offset guards, cache/sync and 14 failure cleanups.
+RX/recovery regression passed: dma_policy
+HTT RX allocation passed: real DMA helper, fragmented-memory model, 1023 independent cached/uncached mappings, mapper fallback, ownership guard and precise partial-failure cleanup.
+RX/recovery regression passed: htt_rx_buffers
+RX/recovery regression passed: rx_setup
+RX/recovery regression passed: rx_refill
+RX/recovery regression passed: connection
+RX/recovery regression passed: control
+RX/recovery regression passed: recovery
+RX/recovery regression passed: power
+RX/recovery regression passed: runtime_irq
+RX/recovery regression passed: rx_reserve
+DMA radio release passed: all five command owners block unverified release, PCI bus master verified, failed disable retains mappings.
+RX/recovery regression passed: dma_radio
+HTT RX allocation passed: real DMA helper, fragmented-memory model, 1023 independent cached/uncached mappings, mapper fallback, ownership guard and precise partial-failure cleanup.
+HTT RX host regressions passed; macOS hardware sleep/wake was not exercised.

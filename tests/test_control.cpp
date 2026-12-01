@@ -16,7 +16,7 @@ class Ath10kPCIDevice:public OSObject {
 public:
  Ath10k::ConnectionState _connection{};Ath10k::WMIBSSCache _wmiBSS{};
  Ath10k::RegulatoryPolicy _regulatory{};
- struct {bool active=true;} _wmiLive;
+ struct {bool active=true;const char *status="active";} _wmiLive;
  Ath10k::WMIScanState _wmiScan{};
  Ath10k::WMIInitState _wmiEvents{};
  struct {UInt8 mac[6]{2,1,2,3,4,5};UInt32 requestedChainMask=3;} _wmiInit;
@@ -74,6 +74,10 @@ int main(){
  auto call=[&](Operation op,IOUserClient *who=nullptr){if(!who)who=&a;r.operation=op;return d.controlAction(&d,who,&r,&o,nullptr);};
  r.version=2;assert(call(Status)==kIOReturnBadArgument);r.version=version;
  assert(call(Status)==0 && o.version==version && o.flags==(131|512));
+ d._wmiLive.active=false;d._wmiLive.status="htt-rx-buffer-allocation";
+ assert(call(Status)==0 && !(o.flags&1) && !strcmp(o.error,"htt-rx-buffer-allocation"));
+ d._wmiLive.active=true;
+ assert(call(Status)==0 && !strcmp(o.error,"none"));
  assert(call(BSS)==kIOReturnNotFound);
  auto &ap=d._wmiBSS.entries[0];d._wmiBSS.count=1;ap.bssid[0]=2;ap.bssid[5]=7;ap.ssid[0]='T';ap.ssidLength=1;
  ap.capabilities=1;ap.beaconInterval=100;ap.rxChannel=1;ap.rates[0]=0x82;ap.rateCount=1;

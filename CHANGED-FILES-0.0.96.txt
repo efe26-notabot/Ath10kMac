@@ -1,0 +1,31 @@
+Changes relative to Ath10kMac-0.0.95-DMA-sleep.zip version 2
+
+MOD .github/workflows/ath10kmac-release.yml
+MOD Ath10kMac.kext/Contents/Info.plist
+ADD CHANGED-FILES-0.0.96.txt
+ADD CHANGES-0.0.96.md
+ADD FIX-0.0.96.patch
+MOD Makefile
+MOD README.md
+MOD SOURCE-HASHES-current.json
+MOD src/kext/Ath10kPCIDevice.cpp
+MOD src/kext/Ath10kPCIDevice.hpp
+ADD src/kext/Ath10kRxBuffers.hpp
+MOD src/kext/Ath10kRxSetup.hpp
+MOD src/kext/Ath10kUserClient.cpp
+MOD src/kext/kmod_info.c
+ADD tests/mock_dma_iokit.hpp
+ADD tests/run-rx-tests.sh
+MOD tests/run-tests.sh
+MOD tests/test_board_flow.cpp
+MOD tests/test_connection.cpp
+MOD tests/test_control.cpp
+MOD tests/test_dma_policy.cpp
+ADD tests/test_htt_rx_buffers.cpp
+MOD tests/test_recovery.cpp
+MOD tests/test_rx_refill.cpp
+MOD tests/test_rx_setup.cpp
+ADD validation/board-0.0.96.log
+ADD validation/python-0.0.96.log
+ADD validation/rx-recovery-0.0.96.json
+ADD validation/rx-recovery-0.0.96.log

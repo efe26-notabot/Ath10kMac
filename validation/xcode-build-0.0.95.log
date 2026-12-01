@@ -1,0 +1,14 @@
+test_failed_make_does_not_copy_stale_binary (test_xcode_build.XcodeBuildTests.test_failed_make_does_not_copy_stale_binary) ... ok
+test_missing_or_empty_executable_fails (test_xcode_build.XcodeBuildTests.test_missing_or_empty_executable_fails) ... ok
+test_native_product_gets_executable_without_overwriting_plist (test_xcode_build.XcodeBuildTests.test_native_product_gets_executable_without_overwriting_plist) ... ok
+test_previous_lipo_order_is_rejected (test_xcode_build.XcodeBuildTests.test_previous_lipo_order_is_rejected) ... ok
+test_project_declares_native_product_and_output (test_xcode_build.XcodeBuildTests.test_project_declares_native_product_and_output) ... ok
+test_same_source_and_product_path (test_xcode_build.XcodeBuildTests.test_same_source_and_product_path) ... ok
+test_wrong_architecture_fails_before_copy (test_xcode_build.XcodeBuildTests.test_wrong_architecture_fails_before_copy) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.251s
+
+OK
+
+Shell syntax and workflow YAML passed. All build-script/workflow lipo inputs precede -verify_arch.

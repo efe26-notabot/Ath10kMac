@@ -26,6 +26,7 @@ using IOSimpleLock=int;
 static void IOLog(const char *, ...) {}
 [[maybe_unused]] static void IOFree(void *p,size_t){free(p);}
 static void OSSynchronizeIO() {}
+#include "Ath10kRxBuffers.hpp"
 static void IOSleep(unsigned) {}
 [[maybe_unused]] static void IODelay(unsigned) {}
 namespace Ath10k {
@@ -47,6 +48,12 @@ UInt32 ceBaseAddress(UInt32 n) { assert(n <= 4); return n * 0x400; }
 }
 struct Buffer {
     enum class Role { Ring, Payload };
+    struct AllocationEvidence {
+        const char *detail="mock-allocation-failure";
+        UInt64 physicalMask=0,physical=0,address=0,segmentLength=0,requestedBytes=0,endOffset=0;
+        UInt32 segmentCount=0;int result=1;
+    };
+    AllocationEvidence evidence{};
     Role role=Role::Ring;
     std::vector<UInt64> data=std::vector<UInt64>(512);
     std::vector<UInt64> deviceData{};
@@ -66,6 +73,10 @@ struct Buffer {
     void *virtualAddress() { return data.data(); }
     UInt64 length() const { return size; }
     UInt64 dmaAddress() const { return iovm; }
+    const char *lastAllocationFailure() const { return "mock-allocation-failure"; }
+    const AllocationEvidence &allocationFailureEvidence() const { return evidence; }
+    UInt32 allocationAttempts() const { return 1; }
+    int lastSyncOut() const { return syncOK?0:1; }
     bool syncForDevice() {
         if(!syncOK)return false;
         ++syncOutCount;if(bounce)deviceData=data;return true;
@@ -253,7 +264,7 @@ public:
     const char *serviceRxSetup(UInt64 nowMs);
     const char *sampleHTTRxPool();
     const char *serviceHTTRx();
-    const char *serviceHTTRxOne(bool &);
+    const char *serviceHTTRxOne();
     Ath10k::RxSetupState _rxSetup{};
     void *_controlOwner=nullptr;
     Ath10k::ConnectionState _connection{};
@@ -300,8 +311,8 @@ public:
 #endif
 
     Ath10k::WMIEchoState _filterEcho{};
-    Buffer _httRecycled[Ath10k::kHTTRxPosted]{};
-    Buffer _httTxBuffer{},_httRxIndex{},_httRxRing{},_httRxPool{};
+    Buffer _httRxBuffers[Ath10k::kHTTRxPosted]{};
+    Buffer _httTxBuffer{},_httRxIndex{},_httRxRing{};
     const char *serviceWMIScan(UInt64 nowMs);
     Ath10k::WMIScanState _wmiScan{};
     // IOKit allocates the production device on the heap. Keep its large

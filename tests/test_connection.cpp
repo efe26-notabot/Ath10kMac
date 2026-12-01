@@ -196,8 +196,7 @@ static void chainedRxTests(){
     const UInt16 first=17,second=18;const UInt32 firstAddress=d._rxSetup.addresses[first],secondAddress=d._rxSetup.addresses[second];
     assert(firstAddress && secondAddress && !d._rxSetup.addressPending[first] && !d._rxSetup.addressPending[second]);
     auto dataFor=[&](UInt16 id)->UInt8 *{
-        return d._httRecycled[id].allocated()?static_cast<UInt8 *>(d._httRecycled[id].virtualAddress()):
-            static_cast<UInt8 *>(d._httRxPool.virtualAddress())+UInt32(id)*Ath10k::kHTTRxBufferBytes;
+        return static_cast<UInt8 *>(d._httRxBuffers[id].virtualAddress());
     };
     UInt8 *data=dataFor(first);memset(data,0,Ath10k::kHTTRxBufferBytes);Ath10k::htcWriteLE32(data+4,0x80000000);
     data[10]=1;Ath10k::htcWriteLE32(data+32,2<<8);Ath10k::htcWriteLE32(data+24,60);
@@ -311,8 +310,7 @@ static void paddrTests(){
     ConnectionDriver d;d.connect();assert(d.networkUp);
     for(unsigned i=0;i<2200;++i){
         unsigned id=(i*17)%1023;
-        auto *data=d._httRecycled[id].allocated()?static_cast<UInt8 *>(d._httRecycled[id].virtualAddress()):
-            static_cast<UInt8 *>(d._httRxPool.virtualAddress())+2048*id;
+        auto *data=static_cast<UInt8 *>(d._httRxBuffers[id].virtualAddress());
         memset(data,0,2048);Ath10k::htcWriteLE32(data+4,0x80000000);
         Ath10k::htcWriteLE32(data+32,2<<8); // Ethernet II; notification owns length.
         memset(data+300,0xff,6);data[312]=8;data[313]=0; // broadcast IPv4 (DHCP uses this path)
@@ -320,11 +318,11 @@ static void paddrTests(){
         d.deliver(1,event);d.tick(1800+i*10);
         assert(d._wmiLive.active && d.networkUp && d.receivedFrames==i+1);
         assert(d._rxSetup.recycled==i+1 && !d._rxSetup.pendingMPDUs && !d._rxSetup.addressPending[id]);
-        assert(d._rxSetup.addresses[id]==d._httRecycled[id].dmaAddress());
+        assert(d._rxSetup.addresses[id]==d._httRxBuffers[id].dmaAddress());
         assert(Ath10k::wmiReadLE32(static_cast<UInt8 *>(d._httRxIndex.virtualAddress()))==((1024+i)&2047));
     }
     // Firmware discard must reclaim memory without delivering the frame.
-    unsigned id=31;auto *drop=static_cast<UInt8 *>(d._httRecycled[id].virtualAddress());
+    unsigned id=31;auto *drop=static_cast<UInt8 *>(d._httRxBuffers[id].virtualAddress());
     memset(drop,0,2048);Ath10k::htcWriteLE32(drop+4,0x80000000);Ath10k::htcWriteLE32(drop+32,2<<8);
     memset(drop+300,0xff,6);auto discard=paddrEvent(d._rxSetup.addresses[id],60,187);discard[22]=1;
     d.deliver(1,discard);d.tick(25000);assert(d.receivedFrames==2200 && d._rxSetup.recycled==2201);
@@ -337,43 +335,42 @@ static void paddrTests(){
     premature.deliver(1,prematureEvent);premature.tick(1800);
     assert(premature._wmiLive.active && !premature._rxSetup.recycled &&
            premature._rxSetup.pendingMPDUs==1 && premature._rxSetup.rxCompletionNotDone==1);
-    auto *prematureData=static_cast<UInt8 *>(premature._httRxPool.virtualAddress())+prematureID*2048;
+    auto *prematureData=static_cast<UInt8 *>(premature._httRxBuffers[prematureID].virtualAddress());
     Ath10k::htcWriteLE32(prematureData+4,0x80000000);Ath10k::htcWriteLE32(prematureData+32,2<<8);
     memset(prematureData+300,0xff,6);prematureData[312]=8;prematureData[313]=0;
     premature.tick(1810);
     assert(premature._wmiLive.active && premature._rxSetup.recycled==1 &&
            !premature._rxSetup.pendingMPDUs);
     premature.releaseWMIRuntime();
-    // CPU and device views differ for a recycled IODMACommand bounce mapping.
-    // DMA updates deviceData only; omitting syncFromDevice() would see zero
-    // DONE and stall. Repeat the same buffer to cover multiple reuse cycles.
+    // The FIRST completion already uses its own bounce mapping. Device-only
+    // DONE/data must be read back; recycling it must not overwrite a neighbour
+    // that is still owned by the target.
     ConnectionDriver bounce;bounce.connect();
-    auto *initial=static_cast<UInt8 *>(bounce._httRxPool.virtualAddress())+17*2048;
-    Ath10k::htcWriteLE32(initial+4,0x80000000);Ath10k::htcWriteLE32(initial+32,2<<8);
-    memset(initial+300,0xff,6);initial[312]=8;
-    bounce.deliver(1,paddrEvent(bounce._rxSetup.addresses[17]));bounce.tick(1800);
-    auto &mapping=bounce._httRecycled[17];mapping.bounce=true;
-    assert(mapping.syncForDevice());
+    auto &mapping=bounce._httRxBuffers[17];mapping.bounce=true;
+    auto &neighbour=bounce._httRxBuffers[18];neighbour.bounce=true;
+    assert(mapping.syncForDevice() && neighbour.syncForDevice());
+    neighbour.deviceData[0]=0xfeedbeef;const auto neighbourSyncs=neighbour.syncOutCount;
     for(unsigned n=0;n<3;++n){
-        auto *dma= reinterpret_cast<UInt8 *>(mapping.deviceData.data());
+        auto *dma=reinterpret_cast<UInt8 *>(mapping.deviceData.data());
         Ath10k::htcWriteLE32(dma+4,0x80000000);Ath10k::htcWriteLE32(dma+32,2<<8);
         memset(dma+300,0xff,6);dma[312]=8;
         assert(!Ath10k::wmiReadLE32(static_cast<UInt8 *>(mapping.virtualAddress())+4));
         auto syncs=mapping.syncInCount;
-        bounce.deliver(1,paddrEvent(bounce._rxSetup.addresses[17]));bounce.tick(1801+n);
-        assert(mapping.syncInCount>syncs && bounce.receivedFrames==n+2 &&
-               bounce._rxSetup.recycled==n+2 && bounce._wmiLive.active);
+        bounce.deliver(1,paddrEvent(bounce._rxSetup.addresses[17]));bounce.tick(1800+n);
+        assert(mapping.syncInCount>syncs && bounce.receivedFrames==n+1 &&
+               bounce._rxSetup.recycled==n+1 && bounce._wmiLive.active);
         assert(!Ath10k::wmiReadLE32(reinterpret_cast<UInt8 *>(mapping.deviceData.data())+4));
+        assert(neighbour.deviceData[0]==0xfeedbeef && neighbour.syncOutCount==neighbourSyncs);
     }
     // Actual DMA synchronization failure remains fatal, not a DONE retry.
     mapping.syncInOK=false;bounce.resetOK=false;
     bounce.deliver(1,paddrEvent(bounce._rxSetup.addresses[17]));bounce.tick(1810);
     assert(!bounce._wmiLive.active && bounce._dmaQuarantine &&
            !strcmp(bounce._wmiLive.status,"htt-rx-buffer-sync") &&
-           bounce._rxSetup.addressPending[17] && bounce._rxSetup.recycled==4);
+           bounce._rxSetup.addressPending[17] && bounce._rxSetup.recycled==3);
     bounce.releaseWMIRuntime();
     ConnectionDriver failure;failure.connect();
-    auto *data=static_cast<UInt8 *>(failure._httRxPool.virtualAddress())+17*2048;
+    auto *data=static_cast<UInt8 *>(failure._httRxBuffers[17].virtualAddress());
     Ath10k::htcWriteLE32(data+4,0x80000000);failure._httRxIndex.syncOK=false;failure.resetOK=false;
     failure.deliver(1,paddrEvent(failure._rxSetup.addresses[17]));failure.tick(1800);
     assert(failure._dmaQuarantine && !failure._rxSetup.recycled && failure._rxSetup.addressPending[17]);

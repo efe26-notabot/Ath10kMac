@@ -1,0 +1,26 @@
+Ath10kMac 0.0.95 compared with 0.0.94 CE4 fallback rev2
+
+MODIFIED .github/workflows/ath10kmac-release.yml
+MODIFIED Ath10kMac.kext/Contents/Info.plist
+ADDED CHANGED-FILES-0.0.95.txt
+ADDED CHANGES-0.0.95.md
+ADDED FIX-0.0.95.patch
+MODIFIED README.md
+MODIFIED SOURCE-HASHES-current.json
+MODIFIED src/kext/Ath10kCERing.hpp
+MODIFIED src/kext/Ath10kDMA.hpp
+MODIFIED src/kext/Ath10kPCIDevice.cpp
+MODIFIED src/kext/Ath10kUserClient.cpp
+MODIFIED src/kext/kmod_info.c
+MODIFIED tests/run-board-tests.sh
+MODIFIED tests/test_dma_policy.cpp
+MODIFIED tests/test_recovery.cpp
+ADDED validation/dma-board-0.0.95.log
+ADDED validation/dma-comparison-0.0.95.log
+ADDED validation/dma-full-0.0.95.log
+ADDED validation/dma-sleep-0.0.95.json
+
+The full ZIP includes all current metadata. The patch excludes itself and the hash manifest.
+Host tests passed; native Xcode and hardware validation remain pending.
+
+Xcode build revision: see CHANGED-FILES-XCODE-0.0.95.txt.

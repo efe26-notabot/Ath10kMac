@@ -1,0 +1,18 @@
+Xcode build revision of Ath10kMac 0.0.95, including Apple lipo argument ordering
+
+MODIFIED .github/workflows/ath10kmac-release.yml
+MODIFIED Ath10kMac.xcodeproj/project.pbxproj
+ADDED BUILD-FIX-0.0.95.md
+MODIFIED CHANGED-FILES-0.0.95.txt
+ADDED CHANGED-FILES-XCODE-0.0.95.txt
+MODIFIED CHANGES-0.0.95.md
+MODIFIED FIX-XCODE-0.0.95.patch
+MODIFIED README.md
+MODIFIED SOURCE-HASHES-current.json
+ADDED scripts/build-xcode.sh
+ADDED tests/test_xcode_build.py
+ADDED validation/xcode-build-0.0.95.json
+ADDED validation/xcode-build-0.0.95.log
+
+Driver runtime sources and version are unchanged.
+Native Xcode execution remains to be confirmed on a Mac.

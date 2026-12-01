@@ -1,0 +1,348 @@
+--- a/.github/workflows/ath10kmac-release.yml	
++++ b/.github/workflows/ath10kmac-release.yml	
+@@ -113,6 +113,19 @@
+           test "$(xcrun lipo build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac -archs)" = "x86_64"
+           xcrun dwarfdump --uuid build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac
+ 
++      - name: Verify Xcode product contains its executable
++        run: |
++          set -euo pipefail
++          python3 -m unittest discover -s tests -p 'test_xcode_build.py' -v
++          xcodebuild -project Ath10kMac.xcodeproj -target Ath10kMac \
++            -configuration Release SYMROOT="$PWD/build/xcode-products" \
++            CODE_SIGNING_ALLOWED=NO build
++          product="build/xcode-products/Release/Ath10kMac.kext"
++          test -s "$product/Contents/MacOS/Ath10kMac"
++          plutil -lint "$product/Contents/Info.plist"
++          xcrun lipo "$product/Contents/MacOS/Ath10kMac" -verify_arch x86_64
++          cmp build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac "$product/Contents/MacOS/Ath10kMac"
++
+       - name: Package kext, notices, and checksum
+         env:
+           PACKAGE_VERSION: ${{ steps.metadata.outputs.package_version }}
+--- a/Ath10kMac.xcodeproj/project.pbxproj	
++++ b/Ath10kMac.xcodeproj/project.pbxproj	
+@@ -19,7 +19,7 @@
+ 		A10000B /* Ath10kDMA.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = src/kext/Ath10kDMA.hpp; sourceTree = "<group>"; };
+ 		A10000C /* Ath10kCERing.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = src/kext/Ath10kCERing.hpp; sourceTree = "<group>"; };
+ 		A10000D /* Ath10kBMI.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = src/kext/Ath10kBMI.hpp; sourceTree = "<group>"; };
+-		A100200 /* Ath10kMac.kext */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = build/out/Ath10kMac.kext; sourceTree = "<group>"; };
++		A100200 /* Ath10kMac.kext */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; path = Ath10kMac.kext; sourceTree = BUILT_PRODUCTS_DIR; };
+ 		A10000E /* Ath10kPayload.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = src/kext/Ath10kPayload.hpp; sourceTree = "<group>"; };
+         A100011 /* Ath10kNetwork.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = src/kext/Ath10kNetwork.cpp; sourceTree = "<group>"; };
+         A100012 /* Ath10kConnection.hpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.h; path = src/kext/Ath10kConnection.hpp; sourceTree = "<group>"; };
+@@ -48,14 +48,14 @@
+ /* End PBXProject section */
+ 
+ /* Begin PBXShellScriptBuildPhase section */
+-		A500000 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputFileListPaths = (); inputPaths = (); name = "Build Ath10kMac via Makefile"; outputFileListPaths = (); outputPaths = ("$(SRCROOT)/build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "set -e\ncd \"$SRCROOT\"\nmake kext\n"; showEnvVarsInLog = 0; };
++		A500000 = {isa = PBXShellScriptBuildPhase; alwaysOutOfDate = 1; buildActionMask = 2147483647; files = (); inputFileListPaths = (); inputPaths = (); name = "Build Ath10kMac via Makefile"; outputFileListPaths = (); outputPaths = ("$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)"); runOnlyForDeploymentPostprocessing = 0; shellPath = /bin/sh; shellScript = "set -eu\n/bin/sh \"$SRCROOT/scripts/build-xcode.sh\"\n"; showEnvVarsInLog = 0; };
+ /* End PBXShellScriptBuildPhase section */
+ 
+ /* Begin XCBuildConfiguration section */
+ 		A400001 = {isa = XCBuildConfiguration; buildSettings = {MACOSX_DEPLOYMENT_TARGET = 11.0; SDKROOT = macosx;}; name = Debug; };
+ 		A400002 = {isa = XCBuildConfiguration; buildSettings = {MACOSX_DEPLOYMENT_TARGET = 11.0; SDKROOT = macosx;}; name = Release; };
+-		A400011 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; INFOPLIST_FILE = Ath10kMac.kext/Contents/Info.plist; MACOSX_DEPLOYMENT_TARGET = 11.0; PRODUCT_BUNDLE_IDENTIFIER = br.com.jonasw8.driver.ath10kmac; PRODUCT_NAME = Ath10kMac; SKIP_INSTALL = YES;}; name = Debug; };
+-		A400012 = {isa = XCBuildConfiguration; buildSettings = {CODE_SIGNING_ALLOWED = NO; INFOPLIST_FILE = Ath10kMac.kext/Contents/Info.plist; MACOSX_DEPLOYMENT_TARGET = 11.0; PRODUCT_BUNDLE_IDENTIFIER = br.com.jonasw8.driver.ath10kmac; PRODUCT_NAME = Ath10kMac; SKIP_INSTALL = YES;}; name = Release; };
++		A400011 = {isa = XCBuildConfiguration; buildSettings = {ARCHS = x86_64; ONLY_ACTIVE_ARCH = NO; ENABLE_USER_SCRIPT_SANDBOXING = NO; CODE_SIGNING_ALLOWED = NO; INFOPLIST_FILE = Ath10kMac.kext/Contents/Info.plist; MACOSX_DEPLOYMENT_TARGET = 11.0; PRODUCT_BUNDLE_IDENTIFIER = br.com.jonasw8.driver.ath10kmac; PRODUCT_NAME = Ath10kMac; SKIP_INSTALL = YES;}; name = Debug; };
++		A400012 = {isa = XCBuildConfiguration; buildSettings = {ARCHS = x86_64; ONLY_ACTIVE_ARCH = NO; ENABLE_USER_SCRIPT_SANDBOXING = NO; CODE_SIGNING_ALLOWED = NO; INFOPLIST_FILE = Ath10kMac.kext/Contents/Info.plist; MACOSX_DEPLOYMENT_TARGET = 11.0; PRODUCT_BUNDLE_IDENTIFIER = br.com.jonasw8.driver.ath10kmac; PRODUCT_NAME = Ath10kMac; SKIP_INSTALL = YES;}; name = Release; };
+ /* End XCBuildConfiguration section */
+ 
+ /* Begin XCConfigurationList section */
+--- /dev/null
++++ b/BUILD-FIX-0.0.95.md	
+@@ -0,0 +1,38 @@
++# Ath10kMac 0.0.95 — Xcode product fix
++
++## Português
++
++O projeto usava um target nativo do Xcode com uma etapa que executava `make kext`. O Makefile gerava o executável em `build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac`, mas a etapa não o copiava para o produto nativo. Assim, o Xcode podia apresentar outro bundle contendo apenas o Info.plist processado por ele.
++
++A referência em Products também usava um caminho relativo ao código-fonte. Ela agora aponta para `BUILT_PRODUCTS_DIR`. A etapa declara o executável nativo como saída e chama `scripts/build-xcode.sh`, que executa o Makefile, exige um binário não vazio, verifica x86_64 e copia para `TARGET_BUILD_DIR/EXECUTABLE_PATH`. O script não sobrescreve o Info.plist processado pelo Xcode. As configurações Debug/Release explicitam x86_64 e permitem ao Makefile gerenciar suas dependências sem o sandbox de scripts do Xcode.
++
++O GitHub Actions passa a compilar o target nativo e verificar que o produto contém o mesmo executável de `build/out`.
++
++### Usar no Xcode
++
++1. Extraia o pacote atualizado e abra `Ath10kMac.xcodeproj`.
++2. Execute **Product → Clean Build Folder**, depois **Product → Build**.
++3. No grupo **Products**, use **Show in Finder** em `Ath10kMac.kext`.
++4. Confira `Contents/MacOS/Ath10kMac` dentro do produto.
++
++A saída do Makefile continua em `build/out/Ath10kMac.kext`. A pasta `Ath10kMac.kext` na raiz do código-fonte é o modelo de empacotamento e contém apenas o Info.plist antes da compilação; use uma das saídas compiladas.
++
++Esta é uma revisão de build da **0.0.95**. O código do driver, o protocolo de controle e a correção DMA permanecem com os mesmos bytes do pacote anterior. Se estiver substituindo apenas a integração local do Xcode, atualize `Ath10kMac.xcodeproj/project.pbxproj` e adicione `scripts/build-xcode.sh` juntos.
++
++### Validação
++
++Sete testes executam o script real extraído do projeto com make/xcrun simulados. Eles verificam a inclusão do executável, preservação do Info.plist, falha do Makefile com binário antigo presente, arquivo ausente/vazio, arquitetura recusada e destino igual à origem. Sintaxe shell e YAML também foram verificadas.
++
++O ambiente de edição é Linux. Estes testes não constituem compilação nativa no Xcode; a execução nativa foi acrescentada ao workflow para validação no Mac/CI. A resolução do problema de repouso ainda depende do teste da kext no equipamento afetado.
++
++## English
++
++The Makefile built the executable in `build/out`, while the native Xcode target could produce a separate bundle containing only its processed Info.plist. The Products reference now uses `BUILT_PRODUCTS_DIR`, and the real build phase stages the verified x86_64 executable into `TARGET_BUILD_DIR/EXECUTABLE_PATH` without overwriting Xcode's plist. Missing/empty binaries and failed make/lipo checks fail the build.
++
++Open the updated project, use Product → Clean Build Folder, then Build. Use Show in Finder on the product under Products. The Makefile's complete kext remains in `build/out/Ath10kMac.kext`; the top-level source bundle is only a template.
++
++The driver remains **0.0.95**, with byte-identical runtime/DMA sources. The local integration requires both the updated project file and the new build script. Seven isolated staging/error-path tests, shell syntax and workflow YAML checks passed. Native Xcode execution is pending and is now checked by CI. Hardware sleep/wake validation remains pending.
++
++## Correção da chamada lipo
++
++A chamada usa `xcrun lipo "$built" -verify_arch x86_64`: o arquivo precede a opção, pois os argumentos seguintes a `-verify_arch` são nomes de arquiteturas. O teste de integração também passou a reproduzir essa interpretação e rejeitar a ordem anterior. A versão continua 0.0.95.
+--- a/CHANGED-FILES-0.0.95.txt	
++++ b/CHANGED-FILES-0.0.95.txt	
+@@ -22,3 +22,5 @@
+ 
+ The full ZIP includes all current metadata. The patch excludes itself and the hash manifest.
+ Host tests passed; native Xcode and hardware validation remain pending.
++
++Xcode build revision: see CHANGED-FILES-XCODE-0.0.95.txt.
+--- /dev/null
++++ b/CHANGED-FILES-XCODE-0.0.95.txt	
+@@ -0,0 +1,18 @@
++Xcode build revision of Ath10kMac 0.0.95, including Apple lipo argument ordering
++
++MODIFIED .github/workflows/ath10kmac-release.yml
++MODIFIED Ath10kMac.xcodeproj/project.pbxproj
++ADDED BUILD-FIX-0.0.95.md
++MODIFIED CHANGED-FILES-0.0.95.txt
++ADDED CHANGED-FILES-XCODE-0.0.95.txt
++MODIFIED CHANGES-0.0.95.md
++MODIFIED FIX-XCODE-0.0.95.patch
++MODIFIED README.md
++MODIFIED SOURCE-HASHES-current.json
++ADDED scripts/build-xcode.sh
++ADDED tests/test_xcode_build.py
++ADDED validation/xcode-build-0.0.95.json
++ADDED validation/xcode-build-0.0.95.log
++
++Driver runtime sources and version are unchanged.
++Native Xcode execution remains to be confirmed on a Mac.
+--- a/CHANGES-0.0.95.md	
++++ b/CHANGES-0.0.95.md	
+@@ -43,3 +43,9 @@
+ 
+ - [Apple XNU IODMACommand: bounce-page allocation](https://github.com/apple-oss-distributions/xnu/blob/main/iokit/Kernel/IODMACommand.cpp)
+ - [Apple: physical mask allocation](https://developer.apple.com/documentation/kernel/iobuffermemorydescriptor/1574833-initwithphysicalmask)
++
++## Revisão de integração com Xcode
++
++O pacote foi atualizado para incluir o executável no produto nativo do Xcode e verificar a saída no CI. A versão do driver continua 0.0.95. Consulte [BUILD-FIX-0.0.95.md](BUILD-FIX-0.0.95.md).
++
++A revisão de build também corrige a ordem dos argumentos de `lipo` no script Xcode e no CI. O teste negativo reproduz a rejeição do caminho do arquivo usado como arquitetura.
+--- a/README.md	
++++ b/README.md	
+@@ -3,6 +3,11 @@
+ [Português (Brasil)](#português-brasil) | [English](#english)
+ 
+ ## Português (Brasil)
++
++## Compilação pelo Xcode (0.0.95)
++
++Abra `Ath10kMac.xcodeproj`, execute **Product → Clean Build Folder** e **Product → Build**. No grupo **Products**, use **Show in Finder** na kext. O produto do Xcode recebe o executável gerado pelo Makefile; a cópia completa também está em `build/out/Ath10kMac.kext`. A pasta `Ath10kMac.kext` na raiz é o modelo, não a saída compilada. Consulte [BUILD-FIX-0.0.95.md](BUILD-FIX-0.0.95.md).
++
+ 
+ Ath10kMac é uma extensão de kernel (kext) para macOS, criada para as placas Wi-Fi **Qualcomm Atheros QCA6174 e QCA9377**. O driver foi desenvolvido em C++/IOKit, usando o **ath10k do Linux** como referência para os protocolos, a inicialização do hardware e a comunicação com o firmware.
+ 
+@@ -150,6 +155,11 @@
+ 
+ ## English
+ 
++## Building with Xcode (0.0.95)
++
++Open `Ath10kMac.xcodeproj`, use **Product → Clean Build Folder**, then **Build**. Use **Show in Finder** on the kext under **Products**. Xcode stages the Makefile executable into its native product; the complete Makefile output is also in `build/out/Ath10kMac.kext`. The top-level source bundle is only a template. See [BUILD-FIX-0.0.95.md](BUILD-FIX-0.0.95.md).
++
++
+ Ath10kMac is a kernel extension (kext) for macOS, created for **Qualcomm Atheros QCA6174 and QCA9377** Wi-Fi adapters. The driver was developed in C++/IOKit, using **Linux ath10k** as a reference for protocols, hardware initialization, and firmware communication.
+ 
+ **Version 0.0.95 (DMA fix candidate):** after another 0.0.94 failure, allocation now prefers a 32-bit backing mask without a device-bound mapper, retaining a bounded alternative and the CE4 size fallback. New diagnostics distinguish short segments, invalid addresses and alignment failures. **Validation on the affected laptop is required.** See [CHANGES-0.0.95.md](CHANGES-0.0.95.md).
+--- /dev/null
++++ b/scripts/build-xcode.sh	
+@@ -0,0 +1,26 @@
++#!/bin/sh
++# Build with the existing Makefile, then provide the native Xcode executable.
++# Xcode owns ProcessInfoPlistFile; this phase must not overwrite that plist.
++set -eu
++: "${SRCROOT:?Run this script from the Ath10kMac Xcode target.}"
++: "${TARGET_BUILD_DIR:?Missing Xcode TARGET_BUILD_DIR.}"
++: "${EXECUTABLE_PATH:?Missing Xcode EXECUTABLE_PATH.}"
++cd "$SRCROOT"
++make kext
++
++built="$SRCROOT/build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac"
++if [ ! -s "$built" ]; then
++    echo "error: Makefile did not produce the kext executable: $built" >&2
++    exit 1
++fi
++xcrun lipo "$built" -verify_arch x86_64
++
++destination="$TARGET_BUILD_DIR/$EXECUTABLE_PATH"
++mkdir -p "$(dirname "$destination")"
++if [ "$built" != "$destination" ]; then
++    cp "$built" "$destination"
++fi
++chmod 755 "$destination"
++test -s "$destination"
++cmp -s "$built" "$destination"
++echo "Ath10kMac Xcode executable ready: $destination"
+--- /dev/null
++++ b/tests/test_xcode_build.py	
+@@ -0,0 +1,125 @@
++"""Exercise the project's real build phase with isolated make/xcrun stubs.
++
++This checks product staging and error propagation, not native compilation.
++"""
++import json
++import os
++from pathlib import Path
++import re
++import shutil
++import subprocess
++import sys
++import tempfile
++import unittest
++
++ROOT = Path(__file__).resolve().parents[1]
++PROJECT = ROOT / 'Ath10kMac.xcodeproj/project.pbxproj'
++PAYLOAD = b'fixture-kext-executable'
++
++
++class XcodeBuildTests(unittest.TestCase):
++    def setUp(self):
++        self.temp = tempfile.TemporaryDirectory()
++        self.addCleanup(self.temp.cleanup)
++        self.folder = Path(self.temp.name)
++        self.source = self.folder / 'Source with spaces'
++        (self.source / 'scripts').mkdir(parents=True)
++        shutil.copyfile(ROOT / 'scripts/build-xcode.sh', self.source / 'scripts/build-xcode.sh')
++        self.products = self.folder / 'DerivedData Products'
++        self.relative = 'Ath10kMac.kext/Contents/MacOS/Ath10kMac'
++        self.destination = self.products / self.relative
++        self.plist = self.products / 'Ath10kMac.kext/Contents/Info.plist'
++        self.plist.parent.mkdir(parents=True)
++        self.plist.write_bytes(b'Xcode processed plist')
++        self.commands = self.folder / 'commands'
++        self.commands.mkdir()
++        make = self.commands / 'make'
++        make.write_text('#!' + sys.executable + '\n' + '''
++import os, pathlib, sys
++assert sys.argv[1:] == ['kext']
++mode = os.environ.get('MOCK_MAKE_MODE', 'ok')
++if mode == 'fail': sys.exit(23)
++if mode == 'missing': sys.exit(0)
++path = pathlib.Path('build/out/Ath10kMac.kext/Contents/MacOS/Ath10kMac')
++path.parent.mkdir(parents=True, exist_ok=True)
++path.write_bytes(b'' if mode == 'empty' else b'fixture-kext-executable')
++''')
++        xcrun = self.commands / 'xcrun'
++        xcrun.write_text('#!' + sys.executable + '\n' + '''
++import os, pathlib, sys
++assert sys.argv[1] == 'lipo'
++args = sys.argv[2:]
++verify = args.index('-verify_arch')
++inputs, architectures = args[:verify], args[verify + 1:]
++# Apple lipo consumes the rest of argv as architectures after -verify_arch.
++# In particular, a filename there is an invalid architecture, not an input.
++for architecture in architectures:
++    if architecture not in ('x86_64', 'arm64', 'i386'):
++        print('unknown architecture specification flag: ' + architecture, file=sys.stderr)
++        sys.exit(2)
++if len(inputs) != 1 or not architectures: sys.exit(2)
++if os.environ.get('MOCK_BAD_ARCH') == '1': sys.exit(17)
++assert pathlib.Path(inputs[0]).read_bytes() == b'fixture-kext-executable'
++''')
++        make.chmod(0o755)
++        xcrun.chmod(0o755)
++
++    def run_phase(self, **changes):
++        text = PROJECT.read_text()
++        match = re.search(r'shellScript\s*=\s*("(?:\\.|[^"\\])*")\s*;', text)
++        self.assertIsNotNone(match)
++        phase = json.loads(match.group(1))
++        env = dict(os.environ, SRCROOT=str(self.source), TARGET_BUILD_DIR=str(self.products),
++                   EXECUTABLE_PATH=self.relative, PATH=str(self.commands) + os.pathsep + os.environ['PATH'])
++        env.update(changes)
++        return subprocess.run(['sh', '-c', phase], cwd=self.folder, env=env, capture_output=True, text=True)
++
++    def test_native_product_gets_executable_without_overwriting_plist(self):
++        result = self.run_phase()
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual(self.destination.read_bytes(), PAYLOAD)
++        self.assertTrue(os.access(self.destination, os.X_OK))
++        self.assertEqual(self.plist.read_bytes(), b'Xcode processed plist')
++
++    def test_failed_make_does_not_copy_stale_binary(self):
++        stale = self.source / 'build/out' / self.relative
++        stale.parent.mkdir(parents=True)
++        stale.write_bytes(PAYLOAD)
++        result = self.run_phase(MOCK_MAKE_MODE='fail')
++        self.assertEqual(result.returncode, 23)
++        self.assertFalse(self.destination.exists())
++
++    def test_missing_or_empty_executable_fails(self):
++        for mode in ('missing', 'empty'):
++            with self.subTest(mode=mode):
++                result = self.run_phase(MOCK_MAKE_MODE=mode)
++                self.assertNotEqual(result.returncode, 0)
++                self.assertIn('did not produce', result.stderr)
++                self.assertFalse(self.destination.exists())
++
++    def test_wrong_architecture_fails_before_copy(self):
++        result = self.run_phase(MOCK_BAD_ARCH='1')
++        self.assertEqual(result.returncode, 17)
++        self.assertFalse(self.destination.exists())
++
++    def test_previous_lipo_order_is_rejected(self):
++        result = subprocess.run(
++            [str(self.commands / 'xcrun'), 'lipo', '-verify_arch', 'x86_64', '/tmp/Ath10kMac'],
++            capture_output=True, text=True)
++        self.assertEqual(result.returncode, 2)
++        self.assertIn('unknown architecture specification flag: /tmp/Ath10kMac', result.stderr)
++
++    def test_same_source_and_product_path(self):
++        result = self.run_phase(TARGET_BUILD_DIR=str(self.source / 'build/out'))
++        self.assertEqual(result.returncode, 0, result.stderr)
++        self.assertEqual((self.source / 'build/out' / self.relative).read_bytes(), PAYLOAD)
++
++    def test_project_declares_native_product_and_output(self):
++        text = PROJECT.read_text()
++        self.assertIn('path = Ath10kMac.kext; sourceTree = BUILT_PRODUCTS_DIR;', text)
++        self.assertIn('outputPaths = ("$(TARGET_BUILD_DIR)/$(EXECUTABLE_PATH)")', text)
++        self.assertEqual(text.count('ENABLE_USER_SCRIPT_SANDBOXING = NO;'), 2)
++
++
++if __name__ == '__main__':
++    unittest.main()
+--- /dev/null
++++ b/validation/xcode-build-0.0.95.json	
+@@ -0,0 +1,12 @@
++{
++  "driver_version": "0.0.95",
++  "revision": "Xcode product integration and Apple lipo argument ordering",
++  "tests": 7,
++  "test_result": "passed",
++  "staging_test_mode": "real project shell phase with make/xcrun stubs",
++  "shell_syntax": "passed",
++  "workflow_YAML": "passed",
++  "runtime_sources": "byte-identical to original 0.0.95",
++  "native_Xcode_build": "not-run (Linux environment); added to GitHub Actions",
++  "previous_lipo_order_negative_regression": "passed"
++}
+--- /dev/null
++++ b/validation/xcode-build-0.0.95.log	
+@@ -0,0 +1,14 @@
++test_failed_make_does_not_copy_stale_binary (test_xcode_build.XcodeBuildTests.test_failed_make_does_not_copy_stale_binary) ... ok
++test_missing_or_empty_executable_fails (test_xcode_build.XcodeBuildTests.test_missing_or_empty_executable_fails) ... ok
++test_native_product_gets_executable_without_overwriting_plist (test_xcode_build.XcodeBuildTests.test_native_product_gets_executable_without_overwriting_plist) ... ok
++test_previous_lipo_order_is_rejected (test_xcode_build.XcodeBuildTests.test_previous_lipo_order_is_rejected) ... ok
++test_project_declares_native_product_and_output (test_xcode_build.XcodeBuildTests.test_project_declares_native_product_and_output) ... ok
++test_same_source_and_product_path (test_xcode_build.XcodeBuildTests.test_same_source_and_product_path) ... ok
++test_wrong_architecture_fails_before_copy (test_xcode_build.XcodeBuildTests.test_wrong_architecture_fails_before_copy) ... ok
++
++----------------------------------------------------------------------
++Ran 7 tests in 0.251s
++
++OK
++
++Shell syntax and workflow YAML passed. All build-script/workflow lipo inputs precede -verify_arch.

@@ -66,7 +66,7 @@ void Ath10kPCIDevice::fillControlInfo(AthControl::Response &o){
  Ath10k::htcWriteLE32(o.data+24,_connection.securityGeneration);
  Ath10k::htcWriteLE32(o.data+28,(_systemSuspended?1u:0u)|(_dmaQuarantine?2u:0u)|(_power.needsRestart?4u:0u));
  o.data[32]=_connection.ssidLength;bcopy(_connection.ssid,o.data+33,_connection.ssidLength);
- strlcpy(reinterpret_cast<char *>(o.data+68),"0.0.94",16);o.length=112;
+ strlcpy(reinterpret_cast<char *>(o.data+68),"0.0.96",16);o.length=112;
  const auto &r=_connection.radio;
  Ath10k::htcWriteLE32(o.data+84,(r.requestedPS?1u:0u)|(r.appliedPS?2u:0u)|(r.step?4u:0u));
  Ath10k::htcWriteLE32(o.data+88,_connection.beaconMisses);Ath10k::htcWriteLE32(o.data+92,_connection.txPowerHalfDbm);
@@ -101,7 +101,9 @@ IOReturn Ath10kPCIDevice::controlAction(OSObject *owner,void *who,void *input,vo
  o.flags=128|512|((self->_wmiScan.attempted && !self->_wmiScan.completed)?256:0)|(s.disconnect!=Ath10k::DisconnectStage::None?64:0)|(self->_wmiLive.active?1:0)|(self->_wmiScan.completed?2:0)|(self->_networkLinkUp?4:0)|(s.txOwned?8:0)|(s.secure?16:0)|(s.eapolTxFailed?32:0);
  o.count=self->_wmiBSS.count;bcopy(s.local,o.local,6);bcopy(s.bssid,o.bssid,6);
  if(s.stage==Ath10k::LinkStage::Disabled)bcopy(self->_wmiInit.mac,o.local,6);
- strlcpy(o.error,s.error,sizeof(o.error));
+ // Startup can fail before a connection exists. Return the stopped runtime's
+ // reason so the app does not report "Kext interrupted: none".
+ strlcpy(o.error,self->_wmiLive.active?s.error:self->_wmiLive.status,sizeof(o.error));
  if(r.operation==Status)return kIOReturnSuccess;
  if(r.operation==BSS){
   if(r.index>=self->_wmiBSS.count)return kIOReturnNotFound;

@@ -9,7 +9,7 @@ static std::vector<UInt8> scanPacket(UInt32 type,UInt32 reason=0,bool credit=fal
     if(credit)addPkgCredit(p);
     return p;
 }
-static std::vector<UInt8> mgmtPacket() {
+[[maybe_unused]] static std::vector<UInt8> mgmtPacket() {
     std::vector<UInt8> p(84);p[0]=2;p[2]=76;
     Ath10k::htcWriteLE32(p.data()+8,0x7001);p[12]=40;p[14]=44;
     Ath10k::htcWriteLE32(p.data()+32,24);p[56]=24;p[58]=17;p[60]=0x80;

@@ -1,0 +1,44 @@
+{
+  "version": "0.0.97",
+  "date": "2026-12-03",
+  "status": "fix-candidate-hardware-validation-pending",
+  "baseline_zip_sha256": "4b65e92303a2dc8b5026a88e53bb7e6f1670b2dc59ae8793ddfb68baf9fa0b3f",
+  "compiler": "c++ (Debian 14.2.0-19) 14.2.0",
+  "tests": [
+    {
+      "command": "ATH10K_HOST_TEST_OPT=-O0 sh tests/run-scan-tests.sh",
+      "result": "passed",
+      "sanitizers": [
+        "address",
+        "undefined"
+      ],
+      "targets": 9
+    },
+    {
+      "command": "sh tests/run-board-tests.sh",
+      "result": "passed",
+      "sanitizers": [
+        "address",
+        "undefined"
+      ]
+    },
+    {
+      "command": "python3 -m unittest discover -s tests -p 'test_*.py' -v",
+      "result": "passed",
+      "count": 28
+    }
+  ],
+  "baseline_reproduction": "actual 0.0.96 parser rejects DS-present channel 36",
+  "physical_cause": "not established without raw frames or new per-band counters",
+  "native_xcode_build": "not performed in Linux environment",
+  "hardware_5ghz_retest": "pending",
+  "full_run_tests_sh": "not rerun; focused scan/connection/board and Python suites passed",
+  "app_version": "1.0.1, no app changes",
+  "preserved": [
+    "DMA/RX/sleep recovery",
+    "regulatory policy and country defaults",
+    "cache capacity",
+    "firmware and board data",
+    "Xcode staging and lipo argument order"
+  ]
+}

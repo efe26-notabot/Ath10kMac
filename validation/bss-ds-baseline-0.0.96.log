@@ -1,0 +1,3 @@
+Actual 0.0.96 parser rejects the new expected-valid regression:
+rejected channel=36 ds=1 ht=0 reason=ds-parameter
+Expected regression failure confirmed.

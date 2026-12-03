@@ -1,0 +1,26 @@
+Changes relative to Ath10kMac-0.0.96-HTT-RX-sleep.zip
+
+MOD .github/workflows/ath10kmac-release.yml
+MOD Ath10kMac.kext/Contents/Info.plist
+ADD CHANGED-FILES-0.0.97.txt
+ADD CHANGES-0.0.97.md
+ADD FIX-0.0.97.patch
+MOD README.md
+MOD SOURCE-HASHES-current.json
+MOD src/kext/Ath10kBSS.hpp
+MOD src/kext/Ath10kPCIDevice.cpp
+MOD src/kext/Ath10kUserClient.cpp
+MOD src/kext/kmod_info.c
+MOD tests/run-board-tests.sh
+ADD tests/run-scan-tests.sh
+MOD tests/run-tests.sh
+ADD tests/test_bss_channels.cpp
+MOD tests/test_recovery.cpp
+MOD tests/test_wmi_bss.cpp
+MOD tests/test_wmi_scan.cpp
+ADD validation/board-0.0.97.log
+ADD validation/bss-ds-baseline-0.0.96.log
+ADD validation/field-scan-0.0.96-summary.json
+ADD validation/python-0.0.97.log
+ADD validation/scan-0.0.97.json
+ADD validation/scan-0.0.97.log

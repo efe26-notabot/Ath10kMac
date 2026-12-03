@@ -1,0 +1,44 @@
+test_explicit_configuration_and_disable (test_connection_config.ConnectionConfigTests.test_explicit_configuration_and_disable) ... ok
+test_invalid_input_does_not_modify_plist (test_connection_config.ConnectionConfigTests.test_invalid_input_does_not_modify_plist) ... ok
+test_control_and_resets_have_bounded_frames (test_kernel_stack.KernelStackTests.test_control_and_resets_have_bounded_frames) ... ok
+test_captured_probe (test_kext_symbols.SymbolTests.test_captured_probe) ... ok
+test_defined_probe_and_kernel_import (test_kext_symbols.SymbolTests.test_defined_probe_and_kernel_import) ... ok
+test_other_weak_and_strong_probe (test_kext_symbols.SymbolTests.test_other_weak_and_strong_probe) ... ok
+test_board2_optional_and_api1_is_chip_specific (test_payload.PayloadTests.test_board2_optional_and_api1_is_chip_specific) ... ok
+test_catalog_aliases_and_unselected_corruption (test_payload.PayloadTests.test_catalog_aliases_and_unselected_corruption) ... ok
+test_exact_not_prefix_match (test_payload.PayloadTests.test_exact_not_prefix_match) ... ok
+test_fallback_rejects_corrupt_container_and_foreign_firmware (test_payload.PayloadTests.test_fallback_rejects_corrupt_container_and_foreign_firmware) ... ok
+test_firmware_rejects_missing_duplicate_codeswap_wrong_ops (test_payload.PayloadTests.test_firmware_rejects_missing_duplicate_codeswap_wrong_ops) ... ok
+test_known_board_hashes (test_payload.PayloadTests.test_known_board_hashes) ... ok
+test_missing_duplicate_wrong_size (test_payload.PayloadTests.test_missing_duplicate_wrong_size) ... ok
+test_otp_feature_bit (test_payload.PayloadTests.test_otp_feature_bit) ... ok
+test_prepare_is_deterministic_and_validates_before_writes (test_payload.PayloadTests.test_prepare_is_deterministic_and_validates_before_writes) ... ok
+test_qca9377_profile (test_payload.PayloadTests.test_qca9377_profile) ... ok
+test_real_inputs (test_payload.PayloadTests.test_real_inputs) ... ok
+test_segmented_image_validation (test_payload.PayloadTests.test_segmented_image_validation) ... ok
+test_skip_clock_feature_bit (test_payload.PayloadTests.test_skip_clock_feature_bit) ... ok
+test_truncated_and_hostile_lengths (test_payload.PayloadTests.test_truncated_and_hostile_lengths) ... ok
+test_both_boards_and_atomic_invalid_input (test_regulatory_config.RegulatoryConfigTests.test_both_boards_and_atomic_invalid_input) ... ok
+test_failed_make_does_not_copy_stale_binary (test_xcode_build.XcodeBuildTests.test_failed_make_does_not_copy_stale_binary) ... ok
+test_missing_or_empty_executable_fails (test_xcode_build.XcodeBuildTests.test_missing_or_empty_executable_fails) ... ok
+test_native_product_gets_executable_without_overwriting_plist (test_xcode_build.XcodeBuildTests.test_native_product_gets_executable_without_overwriting_plist) ... ok
+test_previous_lipo_order_is_rejected (test_xcode_build.XcodeBuildTests.test_previous_lipo_order_is_rejected) ... ok
+test_project_declares_native_product_and_output (test_xcode_build.XcodeBuildTests.test_project_declares_native_product_and_output) ... ok
+test_same_source_and_product_path (test_xcode_build.XcodeBuildTests.test_same_source_and_product_path) ... ok
+test_wrong_architecture_fails_before_copy (test_xcode_build.XcodeBuildTests.test_wrong_architecture_fails_before_copy) ... ok
+
+----------------------------------------------------------------------
+Ran 28 tests in 2.385s
+
+OK
+Production control/reset paths passed on 16384-byte host thread stack.
+-O0 maximum measured frame: 976 bytes
+Production control/reset paths passed on 16384-byte host thread stack.
+-O2 maximum measured frame: 944 bytes
+Prepared QCA9377/hw1.1: 0 board keys, 1 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
+Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
+Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
+Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
+Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
+Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
+Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1

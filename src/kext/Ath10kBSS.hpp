@@ -57,16 +57,23 @@ inline const char *bssRejectName(UInt32 reason){
 }
 struct WMIBSSCache {
     UInt32 rejects[BSSRejectCount]{},lastReject=BSSRejectCount;
+    UInt32 receivedByBand[2]{},acceptedByBand[2]{},rejectedByBand[2]{};
+    UInt32 lastRejectChannel=0,dsRejectChannel=0,dsRejectLength=0,dsRejectValue=0xffffffffu;
+    const char *dsRejectReason="none";
     WMIBSS entries[kWMIBSSMax]{};
     UInt32 count=0, accepted=0, malformed=0, rxErrors=0, ignored=0, overflow=0;
     UInt32 beacons=0, probeResponses=0, lastStatus=0, lastChannel=0, lastBytes=0;
 };
-inline void rejectBSS(WMIBSSCache &c,BSSReject reason){++c.malformed;++c.rejects[reason];c.lastReject=reason;}
+inline void rejectBSS(WMIBSSCache &c,BSSReject reason){
+    ++c.malformed;++c.rejects[reason];c.lastReject=reason;c.lastRejectChannel=c.lastChannel;
+    if(wmiScanChannelAllowed(c.lastChannel))++c.rejectedByBand[c.lastChannel>14?1:0];
+}
 // Pure bounded 802.11 management decoder. RF input errors are counted and dropped;
 // they do not invalidate an otherwise well-formed WMI/HTC credit transaction.
 inline void recordWMIBSS(WMIBSSCache &cache, const UInt8 *f, UInt32 bytes,
                          UInt32 channel, UInt32 snr, UInt32 status) {
     cache.lastStatus=status;cache.lastChannel=channel;cache.lastBytes=bytes;
+    if(wmiScanChannelAllowed(channel))++cache.receivedByBand[channel>14?1:0];
     if(status&0x39u){++cache.rxErrors;return;} // CRC/decrypt/MIC/key-cache errors
     if(!f || bytes<24){rejectBSS(cache,BSSShort);return;}
     const UInt16 fc=htcReadLE16(f);
@@ -107,7 +114,18 @@ inline void recordWMIBSS(WMIBSSCache &cache, const UInt8 *f, UInt32 bytes,
             if(!len || (id==1 && len>8) || len>32u-candidate.rateCount)candidate.ratesValid=false;
             else for(UInt32 i=0;i<len;++i)candidate.rates[candidate.rateCount++]=f[p+i];
         } else if(id==3){
-            if(haveDS || len!=1 || !f[p] || f[p]>14){rejectBSS(cache,BSSDS);return;}
+            // cfg80211 also reads a one-byte DS channel on the 5 GHz path.
+            // A DS-present beacon must not be discarded just because its
+            // primary channel is greater than 14. Keep bounded IE parsing,
+            // supported-channel and same-band checks; RX can be adjacent.
+            const char *error=haveDS?"duplicate":len!=1?"length":
+                !wmiScanChannelAllowed(f[p])?"channel-unsupported":
+                ((f[p]>14)!=(channel>14))?"channel-band-mismatch":nullptr;
+            if(error){
+                cache.dsRejectChannel=channel;cache.dsRejectLength=len;
+                cache.dsRejectValue=len==1?f[p]:0xffffffffu;cache.dsRejectReason=error;
+                rejectBSS(cache,BSSDS);return;
+            }
             haveDS=true;dsChannel=f[p];
         } else if(id==61){ // IEEE 802.11 HT Operation: primary channel + 21 bytes.
             if(haveHT || len!=22 || !f[p]){rejectBSS(cache,BSSHT);return;}
@@ -151,7 +169,7 @@ inline void recordWMIBSS(WMIBSSCache &cache, const UInt8 *f, UInt32 bytes,
         for(UInt32 i=0;i<32;++i)candidate.ssid[i]=cache.entries[slot].ssid[i];
     }
     candidate.seen=cache.entries[slot].seen+1;
-    cache.entries[slot]=candidate;++cache.accepted;
+    cache.entries[slot]=candidate;++cache.accepted;++cache.acceptedByBand[channel>14?1:0];
 }
 // SSIDs are arbitrary bytes, not assumed UTF-8 or NUL-terminated. Escape them
 // for IORegistry/log display without truncating embedded NUL/control bytes.

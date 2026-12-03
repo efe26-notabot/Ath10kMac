@@ -1,0 +1,13 @@
+BSS channels passed: 38 channels, DS-only/HT-only/DS+HT, same/different SSIDs in both orders, adjacent reception and malformed/cross-band guards.
+Scan regression passed: bss_channels
+Scan regression passed: wmi_bss
+Scan regression passed: wmi_scan
+Scan regression passed: wmi_channels
+Regulatory passed: country/EEPROM/environment/band intersection, variable scan lengths, bounded SERVICE_READY parser, serialized domain/power commands and credit failure gates.
+Scan regression passed: regulatory
+WMI regulatory TLV integration passed: 36-byte prefix and bounded extensions, captured envelope/prefix with synthetic body, short/truncated/duplicate rejection, transactional caps/credits, actual CE2 bootstrap and CE3 INIT.
+Scan regression passed: wmi_reg_caps
+Scan regression passed: connection
+Scan regression passed: control
+Scan regression passed: recovery
+Scan host regressions passed; physical 5 GHz reception was not exercised.

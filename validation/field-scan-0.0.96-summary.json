@@ -1,0 +1,31 @@
+{
+  "source": "user-supplied diagnostic excerpt; identifiers omitted",
+  "reported_os": "15.8.3",
+  "reported_build": "24H241",
+  "driver": "0.0.96",
+  "chip": "QCA6174",
+  "country": "00",
+  "eeprom": 108,
+  "domain": 108,
+  "firmware_low5_mhz": 4920,
+  "firmware_high5_mhz": 6100,
+  "planned_channels": 38,
+  "scan_generation": 0,
+  "visited_mask": 274877906943,
+  "channel_info_mask": 274877906943,
+  "scan_status": "scan-completed",
+  "elapsed_ms": 19092,
+  "bss_count": 24,
+  "bss_capacity": 64,
+  "bss_overflow": 0,
+  "management_messages": 3152,
+  "accepted_updates": 3123,
+  "malformed": 27,
+  "ds_rejects": 27,
+  "ignored": 2,
+  "cached_bands": [
+    "2.4GHz"
+  ],
+  "connected_channel": 9,
+  "rejected_frame_bands": "unknown in 0.0.96"
+}

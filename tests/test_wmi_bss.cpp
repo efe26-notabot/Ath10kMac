@@ -79,6 +79,17 @@ int main(){
         assert(!bad.count && bad.malformed==1);
         UInt32 total=0;for(auto count:bad.rejects)total+=count;assert(total==bad.malformed);
     }
+    // Full production WMI/HTC -> decoder path, not only the direct parser.
+    for(UInt8 channel:{36,149}){
+        auto frame=beacon({'D','u','a','l'},channel);frame[44]=channel;
+        frame.insert(frame.end(),{61,22,channel});frame.insert(frame.end(),21,0);
+        ScanDriver driver;driver.launch();auto packet=wrapMgmt(frame);
+        Ath10k::htcWriteLE32(packet.data()+16,channel);
+        driver.deliver(2,packet);driver.tick(1040);
+        assert(driver._wmiLive.active && driver._wmiBSS.count==1 && !driver._wmiBSS.malformed);
+        assert(driver._wmiBSS.entries[0].advertisedChannel==channel && driver._wmiBSS.acceptedByBand[1]==1);
+        driver.releaseWMIRuntime();
+    }
     for(UInt32 channel:{14u,35u,37u,169u}){
         Ath10k::WMIBSSCache outside;auto frame=beacon();
         Ath10k::recordWMIBSS(outside,frame.data(),frame.size(),channel,42,0);

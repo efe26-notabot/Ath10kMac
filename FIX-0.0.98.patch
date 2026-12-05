@@ -1,0 +1,656 @@
+diff --git "a/.github/workflows/ath10kmac-release.yml" "b/.github/workflows/ath10kmac-release.yml"
+--- "a/.github/workflows/ath10kmac-release.yml"
++++ "b/.github/workflows/ath10kmac-release.yml"
+@@ -1,6 +1,6 @@
+ # Save as .github/workflows/ath10kmac-release.yml in the kext repository.
+ # The Makefile, src/, scripts/, firmware/, and Ath10kMac.kext/ must be at its root.
+-# Push v0.0.97 to release the current source; future tags must match its version.
++# Push v0.0.98 to release the current source; future tags must match its version.
+ # Branch pushes, pull requests, and manual branch runs produce build artifacts.
+ 
+ name: Ath10kMac Build and Release
+diff --git "a/Ath10kMac.kext/Contents/Info.plist" "b/Ath10kMac.kext/Contents/Info.plist"
+--- "a/Ath10kMac.kext/Contents/Info.plist"
++++ "b/Ath10kMac.kext/Contents/Info.plist"
+@@ -15,11 +15,11 @@
+ 	<key>CFBundlePackageType</key>
+ 	<string>KEXT</string>
+ 	<key>CFBundleShortVersionString</key>
+-	<string>0.0.97</string>
++	<string>0.0.98</string>
+ 	<key>CFBundleVersion</key>
+-	<string>0.0.97</string>
++	<string>0.0.98</string>
+ 	<key>OSBundleCompatibleVersion</key>
+-	<string>0.0.97</string>
++	<string>0.0.98</string>
+ 	<key>OSBundleRequired</key>
+ 	<string>Network-Root</string>
+ 	<key>OSBundleLibraries</key>
+diff --git "a/CHANGED-FILES-0.0.98.txt" "b/CHANGED-FILES-0.0.98.txt"
+new file mode 100644
+--- /dev/null
++++ "b/CHANGED-FILES-0.0.98.txt"
+@@ -0,0 +1,33 @@
++Ath10kMac 0.0.97 -> 0.0.98 (QCA9377 boot candidate)
++
++Functional driver change: src/kext/Ath10kPCIDevice.cpp, bmiExchange() transaction-local evidence scope.
++Ath10kUserClient.cpp and kmod_info.c contain version updates only.
++
++Modified:
++  .github/workflows/ath10kmac-release.yml
++  Ath10kMac.kext/Contents/Info.plist
++  README.md
++  SOURCE-HASHES-current.json
++  src/kext/Ath10kPCIDevice.cpp
++  src/kext/Ath10kUserClient.cpp
++  src/kext/kmod_info.c
++  tests/run-board-tests.sh
++  tests/run-tests.sh
++  tests/test_recovery.cpp
++
++Added:
++  CHANGED-FILES-0.0.98.txt
++  CHANGES-0.0.98.md
++  FIX-0.0.98.patch
++  QCA9377-0.0.98-analysis.md
++  tests/test_bmi_evidence_scope.cpp
++  validation/bmi-boot-0.0.98.json
++  validation/bmi-evidence-baseline-0.0.97.log
++  validation/board-bmi-0.0.98.log
++  validation/field-qca9377-0.0.97-summary.json
++  validation/recovery-0.0.98.log
++
++Removed: none
++
++Firmware, board catalogs, DMA/reset/PLL algorithms, networking ABI and app sources are unchanged.
++Native Xcode build and real boot-time improvement remain pending.
+diff --git "a/CHANGES-0.0.98.md" "b/CHANGES-0.0.98.md"
+new file mode 100644
+--- /dev/null
++++ "b/CHANGES-0.0.98.md"
+@@ -0,0 +1,43 @@
++# Ath10kMac 0.0.98 — QCA9377 BMI diagnostic scope
++
++## Português brasileiro
++
++Candidata para corrigir trabalho diagnóstico excessivo na inicialização da QCA9377, identificada no relato da 0.0.97. O IORegistry do usuário confirma seleção exata de board Dell 1028:1810, WMI ativo, link Ethernet ativo e conexão WPA2; o boot continua lento.
++
++A flag _bmiEvidenceCondition preservava o estado do primeiro GET_TARGET_INFO. Após a identidade ser validada, comandos READ_MEMORY continuavam acionando captureBMIROMEvidence(true), com quatro leituras DMA CE7 por chamada elegível. O transporte agora usa uma condição local ao comando atual e à primeira consulta de identidade. As evidências anteriores permanecem como histórico; não são usadas para decidir se outro comando deve executar DMA diagnóstico.
++
++- Mantém as leituras normais e a verificação integral do firmware, as regras de board, PLL/OTP e a validação da identidade da ROM.
++- Mantém evidência de falha no GET_TARGET_INFO inicial, limites de endereço, ordem RX antes de TX e bloqueio após DMA incerto.
++- Evita que consultas pós-download ou timeouts de READ_MEMORY sobrescrevam as evidências do primeiro GET_TARGET_INFO.
++- Não altera os serviços de localização, a configuração do fuso, a autenticação do app nem o comportamento normal de CPU do agente.
++
++O teste novo executa os métodos reais de identidade e transporte. Ele falhou na 0.0.97 ao detectar DMA diagnóstico extra no primeiro READ_MEMORY e passou após a correção. Verifica 2.899 leituras normais para cada chip, consulta pós-download, timeout, retenção de evidência e falha do próprio CE7 antes de qualquer BMI enviado. O mesmo teste foi incluído na rotina de board/BMI usada pelo GitHub Actions.
++
++Passaram 14 testes Python de payload, 12 executáveis C++ de board/BMI/PLL/perfis com ASan/UBSan, o teste de recuperação/Info e a consistência de versões/sintaxe shell. Consulte validation/bmi-boot-0.0.98.json e os logs. Não foi feita compilação Xcode, medição de boot nem teste em placa física neste host Linux.
++
++### Teste no Mac
++
++Compile pelo Xcode com Clean Build Folder e use o produto construído, conforme README.md. A pasta Ath10kMac.kext na raiz é somente um modelo de fontes. Use a 0.0.98 como candidata de teste antes de publicar como correção confirmada.
++
++1. Compare o tempo real até a tela de login, nas mesmas condições da 0.0.97.
++2. Confirme Ath10kDriverVersion=0.0.98, WMI ativo, conexão e tráfego.
++3. O contador CE7 deve cair bastante; ele não precisa zerar. A contagem de READ_MEMORY e a verificação do firmware continuam existindo.
++4. Preserve uma cópia da 0.0.97 para comparação e teste também uma QCA6174, incluindo repouso.
++
++```sh
++ioreg -r -l -w 0 -c Ath10kPCIDevice | grep -E '"Ath10k(DriverVersion|CE7DiagTransactionCount|BMIReadMemoryTransactionCount|FirmwareReadbackSucceeded|WMIInitSucceeded|WMIRuntimeActive|ConnectionState|DMAQuarantine)"'
++```
++
++Os prints também mostram busy timeouts de PXSX e falhas de dependência IOVersatile. A correção remove uma falha concreta da kext, mas o tempo total de boot precisa ser medido para saber se há outros atrasos.
++
++## English
++
++This is a source-only test candidate for excessive QCA9377 boot diagnostics. A retained flag from the first BMI_GET_TARGET_INFO query was enabling four CE7 diagnostic reads during later eligible BMI transactions, including firmware READ_MEMORY verification. Evidence collection is now scoped to the current initial identity command. Normal firmware readback, board matching, ROM validation, DMA completion checks and the no-retry policy remain intact.
++
++The regression reproduced the problem on the original 0.0.97 transport. It passes after the fix, with 2,899 normal readback replies for each chip and no repeated diagnostic DMA. Existing board, PLL, firmware, BMI timeout and ROM evidence tests also pass under host ASan/UBSan mocks. Native Xcode compilation, real boot-time improvement, networking and sleep need Mac verification.
++
++This release does not claim to repair Location Services or high steady-state CPU usage. The screenshots show US/Pacific rather than the user's Vietnam time zone. Keep automatic network time enabled and select Hanoi manually if automatic time-zone detection is unavailable. Native location permission checks and the current Ethernet-style driver architecture are discussed in QCA9377-0.0.98-analysis.md.
++
++Suggested commit:
++
++    Fix retained BMI evidence flag causing repeated QCA9377 boot diagnostics
+diff --git "a/QCA9377-0.0.98-analysis.md" "b/QCA9377-0.0.98-analysis.md"
+new file mode 100644
+--- /dev/null
++++ "b/QCA9377-0.0.98-analysis.md"
+@@ -0,0 +1,60 @@
++# Análise do relato QCA9377 — Ath10kMac 0.0.97
++
++## O que os anexos comprovam
++
++A kext 0.0.97 inicializou uma QCA9377. O board foi selecionado por correspondência exata para o subsistema Dell 1028:1810. WMIInitSucceeded, WMIRuntimeActive e EthernetLinkUp estão Yes; ConnectionState está connected-wpa2, SecurityPhase=5 e BMITimedOut=No. O usuário também confirma acesso à Internet. Isso valida inicialização e conexão nesse exemplar; não valida todas as QCA9377 nem o retorno do repouso.
++
++| Evidência do IORegistry | Valor |
++| --- | --- |
++| BMIReadMemoryTransactionCount | 2.899 |
++| CE7DiagTransactionCount | 11.637 |
++| CE7DiagSyncOutCount / SyncInCount | 58.185 / 23.276 |
++| BMIEvidenceCondition | Yes, evidência histórica retida |
++| FirmwareReadbackSucceeded | Yes |
++| BoardLookupStatus | board-api2-exact |
++| ConnectionState | connected-wpa2 |
++
++## Boot lento: falha localizada no código
++
++Em src/kext/Ath10kPCIDevice.cpp, bmiExchange() atualizava _bmiEvidenceCondition durante a primeira consulta GET_TARGET_INFO. Após a consulta ter sucesso, o campo permanecia true. Um if posterior usava esse histórico como condição de trabalho da transação atual: na QCA9377, captureBMIROMEvidence(true) era chamado também em comandos seguintes. Cada captura elegível lê descritor, buffer e confirma ambos: quatro operações CE7. Cada leitura CE7 imprime begin, submit e complete; a captura ainda imprime outra linha.
++
++A relação entre 2.899 leituras BMI e 11.637 transações CE7 é compatível com essa multiplicação, acrescida dos acessos normais de inicialização. O código e o teste reproduzido demonstram a falha. O custo exato no hardware ainda não foi medido. Os valores transaction, sync-out e sync-in dos prints são contadores, não segundos ou milissegundos.
++
++A 0.0.98 separa a condição local da transação do histórico publicado. O caminho diagnóstico roda apenas na consulta inicial de identidade, e não nas leituras seguintes ou na consulta pós-download. A verificação completa do firmware continua. Não foram reduzidos os timeouts, ignoradas conclusões de DMA nem removidas verificações de identidade/board.
++
++O arquivo ath10k-boot.txt recebido contém somente oito notificações de energia PMRD, sem a sequência BMI/CE7 fotografada. Ele não permite medir a duração do probe. Os prints também mostram busy timeout de PXSX (60/240 s) e erros IOVersatile; não há prova de que a correção acima elimine todo o atraso ou de que esses erros tenham uma causa única.
++
++## Horário e localização
++
++O terminal mostra US/Pacific, horário local PST e UTC oito horas à frente, com Network Time On. O print compara 05:14 em Cupertino com 20:14 em Hanoi: a diferença de 15 horas corresponde ao fuso errado para esse local. O fato de o horário de rede estar ligado não comprova por si só a precisão do relógio, mas os anexos não demonstram uma falha de NTP nem uma escrita indevida do relógio pela kext.
++
++Orientação imediata: manter a opção de data/hora automática e selecionar Hanoi manualmente em Ajustes do Sistema > Geral > Data e Hora, desativando somente a seleção automática de fuso se necessário. Isso contorna o fuso incorreto; não restaura geolocalização.
++
++A Apple informa que o Mac usa informações de redes Wi-Fi próximas para localização. Nosso Ath10kPCIDevice herda IOEthernetController, e o projeto não fornece integração IO80211/CoreWLAN/Location Services. Essa limitação explica de forma plausível ter Internet e as cidades adicionadas manualmente carregarem no Tempo, enquanto a localização atual não é obtida. Não é uma particularidade comprovada da QCA9377: a arquitetura é compartilhada.
++
++Os anexos não mostram as permissões de Localização. Portanto, não comprovam que a kext desligou o serviço. Conferir Privacidade e Segurança > Serviços de Localização, acesso do Tempo e Serviços do Sistema > fuso horário. Se as permissões estiverem habilitadas e a localização continuar indisponível, corrigir os logs de BMI não implementará a integração de Wi-Fi nativa ausente. Usar somente o país regulatório VN também não fornece uma posição geográfica ao macOS.
++
++## CPU e memória
++
++O print mostra 12,63% de CPU de um processo Ath10k Connectivity, com memória real de 47,7 MB e virtual de 32,86 GB. Memória virtual não é o total de RAM residente, e esse número isolado não demonstra vazamento. A captura não mostra a versão/build, os argumentos --agent nem uma amostra de pilha. Não é possível atribuir o consumo à GUI, à autenticação XPC, ao agente ou ao driver apenas por esse print.
++
++No IORegistry, o runtime está ativo com worker MSI; o intervalo publicado no instante da coleta é 100 ms. A etiqueta WMIRuntimeMode=polling-1ms-connected-10ms-idle é uma string fixa antiga do publicador, e o IRQObservedCount se refere ao handler de bootstrap. Não devem ser usados isoladamente para concluir que o runtime atual não usa MSI ou consulta sempre a cada 1 ms. Os contadores cumulativos não fornecem a porcentagem de CPU sem intervalo de medição.
++
++Para continuar: versão/build do app, Mac ocioso ou em transferência, e uma Amostra do Processo no Monitor de Atividade para o processo com CPU alta. Estes comandos também ajudam a identificar GUI e agente:
++
++```sh
++ps -axo pid,ppid,%cpu,rss,etime,args | grep '[A]th10k'
++/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' '/Applications/Ath10k Connectivity.app/Contents/Info.plist'
++/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' '/Applications/Ath10k Connectivity.app/Contents/Info.plist'
++```
++
++A candidata 0.0.98 corrige o trabalho diagnóstico de boot. A causa do consumo contínuo do app permanece em investigação; nenhum ganho de CPU/bateria em hardware é afirmado aqui.
++
++## Referências
++
++- Apple: https://support.apple.com/en-gb/101619
++- Apple: https://support.apple.com/en-gb/guide/mac-help/-mh35873/mac
++- Fontes locais 0.0.97: src/kext/Ath10kPCIDevice.cpp, bmiExchange(), captureBMIROMEvidence() e ce7DiagnosticRead(); src/kext/Ath10kPCIDevice.hpp, herança IOEthernetController.
++- Regressão nova: tests/test_bmi_evidence_scope.cpp; evidência da falha original em validation/bmi-evidence-baseline-0.0.97.log.
++
++Os anexos originais com redes e endereços de hardware não foram incorporados a este pacote de fontes.
+diff --git "a/README.md" "b/README.md"
+--- "a/README.md"
++++ "b/README.md"
+@@ -4,23 +4,25 @@
+ 
+ ## Português (Brasil)
+ 
+-## Compilação pelo Xcode (0.0.97)
++## Compilação pelo Xcode (0.0.98)
+ 
+ Abra `Ath10kMac.xcodeproj`, execute **Product → Clean Build Folder** e **Product → Build**. No grupo **Products**, use **Show in Finder** na kext. O produto do Xcode recebe o executável gerado pelo Makefile; a cópia completa também está em `build/out/Ath10kMac.kext`. A pasta `Ath10kMac.kext` na raiz é o modelo, não a saída compilada. Consulte [BUILD-FIX-0.0.95.md](BUILD-FIX-0.0.95.md).
+ 
+ 
+ Ath10kMac é uma extensão de kernel (kext) para macOS, criada para as placas Wi-Fi **Qualcomm Atheros QCA6174 e QCA9377**. O driver foi desenvolvido em C++/IOKit, usando o **ath10k do Linux** como referência para os protocolos, a inicialização do hardware e a comunicação com o firmware.
+ 
++**Versão 0.0.98 (candidata para o boot da QCA9377):** limita a coleta diagnóstica BMI/CE7 à consulta inicial de identidade, evitando quatro leituras extras nos comandos seguintes. Preserva a verificação integral do firmware e as proteções de DMA. O teste reproduziu a falha na 0.0.97 e passou após a correção; a melhoria de boot ainda precisa ser medida no Mac. Consulte [CHANGES-0.0.98.md](CHANGES-0.0.98.md).
++
+ **Versão 0.0.97 (candidata de correção da descoberta em 5 GHz):** corrige a rejeição de beacons que informam um canal de 5 GHz no elemento DS Parameter. Mantém o cache por BSSID, a validação de tamanho dos elementos, as regras regulatórias e as correções de DMA/repouso da 0.0.96. Acrescenta contadores de recepção, aceitação e rejeição por faixa, com o canal e o valor do último DS rejeitado. **A causa exata no notebook reportado ainda precisa ser confirmada em hardware.** Consulte [CHANGES-0.0.97.md](CHANGES-0.0.97.md).
+ 
+-**A QCA6174 foi confirmada funcional no notebook testado com a versão 0.0.92, incluindo o retorno do repouso. A seleção automática de board foi confirmada na QCA6174 na 0.0.93. Há um relato de falha intermitente após o repouso em outro notebook; a correção da 0.0.96 e o funcionamento completo da QCA9377 ainda precisam de validação em hardware.**
++**A QCA6174 foi confirmada funcional no notebook testado com a versão 0.0.92, incluindo o retorno do repouso. A seleção automática de board foi confirmada na QCA6174 na 0.0.93. Há um relato de falha intermitente após o repouso em outro notebook; a correção da 0.0.96 e o retorno do repouso da QCA9377 ainda precisam de validação em hardware. Um relato com a 0.0.97 confirma seleção exata de board Dell 1028:1810, WMI e conexão WPA2 ativos nessa QCA9377, com boot lento sob investigação na 0.0.98.**
+ 
+ ### Compatibilidade
+ 
+ | Placa | Identificação PCI | Situação |
+ | --- | --- | --- |
+ | **QCA6174** | `168c:003e` | **Validada na 0.0.92 no notebook testado**, com conexão, tráfego em 2,4 GHz e 5 GHz e recuperação após o repouso. Seleção automática confirmada na 0.0.93; falha intermitente após repouso em outro notebook está sob investigação na 0.0.96. |
+-| **QCA9377** | `168c:0042` | **Experimental.** A 0.0.93 corrige a ausência de seleção de board Lenovo `17aa:0901`; inicialização completa, conexão e repouso ainda precisam ser confirmados. |
++| **QCA9377** | `168c:0042` | **Experimental.** A 0.0.93 corrige a ausência de seleção de board Lenovo `17aa:0901`; inicialização e conexão WPA2 foram reportadas com a 0.0.97 em uma Dell 1028:1810. Boot lento sob investigação na 0.0.98; repouso e outros exemplares precisam de validação. |
+ 
+ O projeto tem como alvo o **macOS em computadores Intel (x86_64)**. Os testes atuais foram realizados no **macOS Sequoia**. A confirmação de funcionamento da QCA6174 se refere ao notebook e às redes utilizados nos testes; outras revisões de placa e configurações ainda precisam de relatos da comunidade.
+ 
+@@ -155,23 +157,25 @@
+ 
+ ## English
+ 
+-## Building with Xcode (0.0.97)
++## Building with Xcode (0.0.98)
+ 
+ Open `Ath10kMac.xcodeproj`, use **Product → Clean Build Folder**, then **Build**. Use **Show in Finder** on the kext under **Products**. Xcode stages the Makefile executable into its native product; the complete Makefile output is also in `build/out/Ath10kMac.kext`. The top-level source bundle is only a template. See [BUILD-FIX-0.0.95.md](BUILD-FIX-0.0.95.md).
+ 
+ 
+ Ath10kMac is a kernel extension (kext) for macOS, created for **Qualcomm Atheros QCA6174 and QCA9377** Wi-Fi adapters. The driver was developed in C++/IOKit, using **Linux ath10k** as a reference for protocols, hardware initialization, and firmware communication.
+ 
++**Version 0.0.98 (QCA9377 boot candidate):** scopes BMI/CE7 evidence to the initial identity query, avoiding four extra diagnostic reads during later eligible commands. Full firmware verification and DMA protections remain. The regression fails on 0.0.97 and passes after the fix; actual boot-time improvement still requires Mac testing. See [CHANGES-0.0.98.md](CHANGES-0.0.98.md).
++
+ **Version 0.0.97 (5 GHz discovery fix candidate):** fixes rejection of beacons carrying a 5 GHz channel in the DS Parameter element. Preserves per-BSSID caching, bounded element parsing, regulatory policy and the 0.0.96 DMA/sleep fixes. Adds per-band receive/accept/reject counters and the channel/value of the last rejected DS element. **The exact cause on the reported laptop still requires hardware confirmation.** See [CHANGES-0.0.97.md](CHANGES-0.0.97.md).
+ 
+-**QCA6174 was confirmed functional on the tested laptop with version 0.0.92, including recovery after sleep. Automatic board selection was confirmed on QCA6174 with 0.0.93. Intermittent failure after sleep was reported on another laptop; the 0.0.96 fix and full QCA9377 operation still require hardware validation.**
++**QCA6174 was confirmed functional on the tested laptop with version 0.0.92, including recovery after sleep. Automatic board selection was confirmed on QCA6174 with 0.0.93. Intermittent failure after sleep was reported on another laptop; the 0.0.96 fix and QCA9377 sleep recovery still require hardware validation. A 0.0.97 field report confirms exact Dell 1028:1810 board selection, active WMI and WPA2 connectivity on that QCA9377, with slow boot investigated in 0.0.98.**
+ 
+ ### Compatibility
+ 
+ | Adapter | PCI ID | Status |
+ | --- | --- | --- |
+ | **QCA6174** | `168c:003e` | **Validated with 0.0.92 on the tested laptop**, including connection, traffic on 2.4 GHz and 5 GHz, and recovery after sleep. Automatic selection confirmed in 0.0.93; intermittent post-sleep failure on another laptop is under investigation in 0.0.96. |
+-| **QCA9377** | `168c:0042` | **Experimental.** Version 0.0.93 fixes missing board selection for Lenovo `17aa:0901`; full initialization, connection and sleep recovery still require confirmation. |
++| **QCA9377** | `168c:0042` | **Experimental.** Version 0.0.93 fixes missing board selection for Lenovo `17aa:0901`; initialization and WPA2 connectivity were reported on Dell 1028:1810 with 0.0.97. Slow boot is investigated in 0.0.98; sleep and other adapters still need validation. |
+ 
+ The project targets **macOS on Intel computers (x86_64)**. Current testing was performed on **macOS Sequoia**. The QCA6174 results apply to the laptop and networks used for testing; other adapter revisions and configurations still need community testing reports.
+ 
+diff --git "a/src/kext/Ath10kPCIDevice.cpp" "b/src/kext/Ath10kPCIDevice.cpp"
+--- "a/src/kext/Ath10kPCIDevice.cpp"
++++ "b/src/kext/Ath10kPCIDevice.cpp"
+@@ -79,7 +79,7 @@
+     if(auto *timeout=OSDynamicCast(OSNumber,getProperty("Ath10kBeaconTimeoutMs"))){
+         const UInt32 value=timeout->unsigned32BitValue();_connection.beaconTimeoutMs=value>=10000 && value<=120000?value:30000;
+     }
+-    IOLog("Ath10kMac: start v0.0.97 (STA HT/VHT, secure RX and Ethernet traffic)\n");
++    IOLog("Ath10kMac: start v0.0.98 (STA HT/VHT, secure RX and Ethernet traffic)\n");
+ 
+     if (!super::start(provider)) {
+         IOLog("Ath10kMac: super::start failed\n");
+@@ -124,7 +124,7 @@
+     validateRegisterLayer();
+     dumpHardwareCandidates();
+ 
+-    // 0.0.97 probes for a device-specific IOMapper, but a null result is valid
++    // 0.0.98 probes for a device-specific IOMapper, but a null result is valid
+     // on systems without an iommu-parent. IODMACommand::kMapped is still used
+     // with the default/null mapper path, and all potentially double-buffered
+     // memory is explicitly synchronized around DMA ownership changes.
+@@ -2696,7 +2696,7 @@
+     IOLog("Ath10kMac: MMIO layer attached=%s length=0x%llx\n",
+           _regs.attached() ? "yes" : "no",
+           (unsigned long long)_regs.length());
+-    IOLog("Ath10kMac: MMIO policy=QCA6174 Host Interest + board/OTP/WLAN + BMI_DONE + HTC READY + Phase 3 HTC services in 0.0.97\n");
++    IOLog("Ath10kMac: MMIO policy=QCA6174 Host Interest + board/OTP/WLAN + BMI_DONE + HTC READY + Phase 3 HTC services in 0.0.98\n");
+ 
+     if (!_regs.valid32(0))
+         IOLog("Ath10kMac: ERROR BAR0 cannot satisfy even a 32-bit MMIO access\n");
+@@ -3093,7 +3093,7 @@
+     }
+ 
+     // Do not issue a target MMIO read here. Linux's cold-reset path also
+-    // returns after the second delay; 0.0.97 verifies the released bit only
++    // returns after the second delay; 0.0.98 verifies the released bit only
+     // after reacquiring target wake in probeTarget().
+     _coldResetSucceeded = true;
+     IOLog("Ath10kMac: cold reset pulse COMPLETE; post-reset readback deferred until wake reacquire\n");
+@@ -4114,7 +4114,7 @@
+         return false;
+     }
+ 
+-    // One reusable DMA buffer. 0.0.97 accepts a null device mapper and relies
++    // One reusable DMA buffer. 0.0.98 accepts a null device mapper and relies
+     // on IODMACommand::kMapped plus explicit synchronize() calls so internal
+     // double-buffering remains coherent with CPU-visible memory.
+     if (!_dmaMapperReady) {
+@@ -4568,10 +4568,17 @@
+ bool Ath10kPCIDevice::bmiExchange(const void *request, UInt32 requestLength,
+                                   void *response, UInt32 &responseLength)
+ {
++    const bool targetInfoCommand=request && requestLength==4 &&
++        Ath10k::htcReadLE16(static_cast<const UInt8 *>(request))==Ath10k::kBMIGetTargetInfo &&
++        static_cast<const UInt8 *>(request)[2]==0 && static_cast<const UInt8 *>(request)[3]==0;
++    // Retained evidence describes an earlier query. It must never enable CE7
++    // diagnostic DMA for later READ_MEMORY, PLL or post-download commands.
++    const bool collectTargetInfoEvidence=targetInfoCommand && _bmiGetTargetInfoAttempted &&
++        !_bmiGetTargetInfoSucceeded && !_boot.attempted;
+     if (_bmiGetTargetInfoAttempted && !_bmiGetTargetInfoSucceeded && !_boot.attempted) {
+         _bmiEvidenceEntered=true;
+         _bmiEvidenceRequestLength=requestLength;
+-        _bmiEvidenceCondition=request && (requestLength==4 && Ath10k::htcReadLE16(static_cast<const UInt8 *>(request))==8 && static_cast<const UInt8 *>(request)[2]==0 && static_cast<const UInt8 *>(request)[3]==0);
++        _bmiEvidenceCondition=targetInfoCommand;
+         if(request && requestLength==4){
+             const auto *bytes=static_cast<const UInt8 *>(request);
+             _bmiEvidenceCommand=static_cast<UInt32>(bytes[0]) | (static_cast<UInt32>(bytes[1])<<8) |
+@@ -4681,7 +4688,7 @@
+     bzero(txDesc, sizeof(*txDesc));
+     bzero(rxDesc, sizeof(*rxDesc));
+ 
+-    if(_bmiEvidenceCondition && _deviceId==Ath10k::kQCA9377Device){
++    if(collectTargetInfoEvidence && _deviceId==Ath10k::kQCA9377Device){
+         captureBMIROMEvidence(true);
+         // CE7 may have posted a diagnostic DMA before failing. Never start a
+         // BMI transaction if ownership of that transfer became uncertain.
+@@ -4726,7 +4733,7 @@
+ 
+     // GET_TARGET_INFO contains no credentials. Observe only; never clear W1C
+     // status, retry DMA, or interpret a failed read as a valid register value.
+-    if(requestLength==4 && Ath10k::htcReadLE16(static_cast<const UInt8 *>(request))==8 && static_cast<const UInt8 *>(request)[2]==0 && static_cast<const UInt8 *>(request)[3]==0){
++    if(collectTargetInfoEvidence){
+         _bmiEvidenceCaptured[0]=true;
+         UInt32 *descEvidence=_bmiEvidenceDescriptor[0];
+         descEvidence[0]=txDesc->address;descEvidence[1]=txDesc->nbytes;descEvidence[2]=txDesc->flags;
+@@ -4833,7 +4840,7 @@
+         _bmiTimedOut = true;
+         // GET_TARGET_INFO contains no credentials. Observe only; never clear W1C
+         // status, retry DMA, or interpret a failed read as a valid register value.
+-        if(requestLength==4 && Ath10k::htcReadLE16(static_cast<const UInt8 *>(request))==8 && static_cast<const UInt8 *>(request)[2]==0 && static_cast<const UInt8 *>(request)[3]==0){
++        if(collectTargetInfoEvidence){
+             _bmiEvidenceCaptured[1]=true;
+             UInt32 *descEvidence=_bmiEvidenceDescriptor[1];
+             descEvidence[0]=txDesc->address;descEvidence[1]=txDesc->nbytes;descEvidence[2]=txDesc->flags;
+@@ -4885,7 +4892,7 @@
+         IOLog("Ath10kMac: BMI exchange TIMEOUT waited=%u us CE0 src-w/r=%u/%u expected=%u CE1 dst-w/r=%u/%u posted=%u completed=%u; DMA state UNCERTAIN\n",
+               waitedUs, _bmiCE0SrcWrite, srcRead, txNext,
+               _bmiCE1DstWrite, dstRead, rxNext, completedBytes);
+-        if(_bmiEvidenceCondition) captureBMIROMEvidence();
++        if(collectTargetInfoEvidence) captureBMIROMEvidence();
+         return false;
+     }
+ 
+@@ -6607,14 +6614,14 @@
+         IOLog("Ath10kMac: WMI bootstrap status=%s service-ready=%s safe-reset=%s; inspect WMIRuntimeActive for live receiver\n",
+               _wmi.status, _wmi.serviceReady ? "yes" : "no", quiesceOk ? "yes" : "no");
+     else if (runtimeOk)
+-        IOLog("Ath10kMac: NOTE 0.0.97 Phase 3 step 2 active: HTC reserved control, WMI_CONTROL and HTT_DATA endpoints connected; SETUP_COMPLETE deferred until CE2/WMI RX; data TX disabled\n");
++        IOLog("Ath10kMac: NOTE 0.0.98 Phase 3 step 2 active: HTC reserved control, WMI_CONTROL and HTT_DATA endpoints connected; SETUP_COMPLETE deferred until CE2/WMI RX; data TX disabled\n");
+     else if (_htcAttempted && !htcOk)
+-        IOLog("Ath10kMac: NOTE 0.0.97 HTC service setup incomplete status=%s; target was safely reset=%s\n",
++        IOLog("Ath10kMac: NOTE 0.0.98 HTC service setup incomplete status=%s; target was safely reset=%s\n",
+               _htcStatus, quiesceOk ? "yes" : "no");
+     else if (complete)
+-        IOLog("Ath10kMac: NOTE 0.0.97 received valid HTC READY then safe reset. Firmware is no longer running; HTC service setup/WMI/HTT and Wi-Fi interface are not active\n");
++        IOLog("Ath10kMac: NOTE 0.0.98 received valid HTC READY then safe reset. Firmware is no longer running; HTC service setup/WMI/HTT and Wi-Fi interface are not active\n");
+     else
+-        IOLog("Ath10kMac: NOTE 0.0.97 milestone incomplete; inspect Host Interest, board, OTP, WLAN, BOOT/HTC, CE/IRQ runtime and quiesce telemetry\n");
++        IOLog("Ath10kMac: NOTE 0.0.98 milestone incomplete; inspect Host Interest, board, OTP, WLAN, BOOT/HTC, CE/IRQ runtime and quiesce telemetry\n");
+ 
+     return complete;
+ }
+@@ -7107,7 +7114,7 @@
+     setProperty("Ath10kOTPMilestoneSucceeded", _otpDownloadSucceeded && _otpExecuteSucceeded &&
+                 _otpResultAccepted && (_bmiQuiesceSucceeded || _runtimeActive) && !_dmaQuarantine);
+     setProperty("Ath10kBMIDoneSent", _boot.doneSent);
+-    setProperty("Ath10kDriverVersion", "0.0.97");
++    setProperty("Ath10kDriverVersion", "0.0.98");
+     setProperty("Ath10kHTCAttempted", _htcAttempted);
+     setProperty("Ath10kWMIInitStatus",_wmiInit.status);
+     setProperty("Ath10kWMIInitSubmitted",_wmiInit.submitted);
+diff --git "a/src/kext/Ath10kUserClient.cpp" "b/src/kext/Ath10kUserClient.cpp"
+--- "a/src/kext/Ath10kUserClient.cpp"
++++ "b/src/kext/Ath10kUserClient.cpp"
+@@ -66,7 +66,7 @@
+  Ath10k::htcWriteLE32(o.data+24,_connection.securityGeneration);
+  Ath10k::htcWriteLE32(o.data+28,(_systemSuspended?1u:0u)|(_dmaQuarantine?2u:0u)|(_power.needsRestart?4u:0u));
+  o.data[32]=_connection.ssidLength;bcopy(_connection.ssid,o.data+33,_connection.ssidLength);
+- strlcpy(reinterpret_cast<char *>(o.data+68),"0.0.97",16);o.length=112;
++ strlcpy(reinterpret_cast<char *>(o.data+68),"0.0.98",16);o.length=112;
+  const auto &r=_connection.radio;
+  Ath10k::htcWriteLE32(o.data+84,(r.requestedPS?1u:0u)|(r.appliedPS?2u:0u)|(r.step?4u:0u));
+  Ath10k::htcWriteLE32(o.data+88,_connection.beaconMisses);Ath10k::htcWriteLE32(o.data+92,_connection.txPowerHalfDbm);
+diff --git "a/src/kext/kmod_info.c" "b/src/kext/kmod_info.c"
+--- "a/src/kext/kmod_info.c"
++++ "b/src/kext/kmod_info.c"
+@@ -4,7 +4,7 @@
+ extern kern_return_t _start(kmod_info_t *, void *);
+ extern kern_return_t _stop(kmod_info_t *, void *);
+ 
+-KMOD_EXPLICIT_DECL(br.com.jonasw8.driver.ath10kmac, "0.0.97", _start, _stop)
++KMOD_EXPLICIT_DECL(br.com.jonasw8.driver.ath10kmac, "0.0.98", _start, _stop)
+ 
+ static kern_return_t ath10kmac_module_start(kmod_info_t *ki, void *data)
+ {
+diff --git "a/tests/run-board-tests.sh" "b/tests/run-board-tests.sh"
+--- "a/tests/run-board-tests.sh"
++++ "b/tests/run-board-tests.sh"
+@@ -20,7 +20,7 @@
+ "${CXX:-c++}" -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
+     -I"$board_test_tmp" -Isrc/kext tests/test_ce4_ring_fallback.cpp -o "$board_test_tmp/ce4-ring"
+ ASAN_OPTIONS=detect_leaks=0 "$board_test_tmp/ce4-ring"
+-for target in bss_channels dma_policy board_catalog pll pll_memory board_flow bmi_identity qca9377_flow; do
++for target in bss_channels dma_policy board_catalog pll pll_memory board_flow bmi_identity qca9377_flow bmi_transport bmi_rom bmi_evidence_scope; do
+     "${CXX:-c++}" -std=c++17 -O1 -pthread -Wall -Wextra -Werror \
+         -fsanitize=address,undefined -I"$board_test_tmp" -Isrc/kext \
+         "tests/test_${target}.cpp" -o "$board_test_tmp/$target"
+diff --git "a/tests/run-tests.sh" "b/tests/run-tests.sh"
+--- "a/tests/run-tests.sh"
++++ "b/tests/run-tests.sh"
+@@ -142,6 +142,9 @@
+ ASAN_OPTIONS=detect_leaks=0 "$test_tmp_dir/bmi-transport"
+ echo 'BMI transport regression passed (actual method; RX before TX, descriptor-first completion, bounce DMA, timeout, no retry).'
+ "${CXX:-c++}" -std=c++17 "${ATH10K_HOST_TEST_OPT:--O2}" -Wall -Wextra -Werror -fsanitize=address,undefined \
++    -I"$test_tmp_dir" -Isrc/kext tests/test_bmi_evidence_scope.cpp -o "$test_tmp_dir/bmi-evidence-scope"
++ASAN_OPTIONS=detect_leaks=0 "$test_tmp_dir/bmi-evidence-scope"
++"${CXX:-c++}" -std=c++17 "${ATH10K_HOST_TEST_OPT:--O2}" -Wall -Wextra -Werror -fsanitize=address,undefined \
+     -I"$test_tmp_dir" -Isrc/kext tests/test_bmi_rom.cpp -o "$test_tmp_dir/bmi-rom"
+ ASAN_OPTIONS=detect_leaks=0 "$test_tmp_dir/bmi-rom"
+ 
+diff --git "a/tests/test_bmi_evidence_scope.cpp" "b/tests/test_bmi_evidence_scope.cpp"
+new file mode 100644
+--- /dev/null
++++ "b/tests/test_bmi_evidence_scope.cpp"
+@@ -0,0 +1,96 @@
++#define ATH10K_OTP_FLOW_TEST
++#include "test_board_flow.cpp"
++#include "bmi_transport_methods.inc"
++#include "bmi_identity_method.inc"
++
++// Exercise the actual transport across identity -> firmware readback. The
++// initial query deliberately leaves the retained evidence flag true, matching
++// the report. Diagnostics must not become a per-command DMA operation.
++class BMISequence : public Ath10kPCIDevice {
++public:
++    unsigned diagnosticDMAs=0, memoryReplies=0;
++    bool suppressReply=false, failDiagnostic=false;
++    explicit BMISequence(bool qca9377=true) {
++        _deviceId=qca9377?Ath10k::kQCA9377Device:Ath10k::kQCA6174Device;
++        _selectedHw=Ath10k::findCandidate(_deviceId,qca9377?1:10);
++        _regs.allowRX=true; _regs.romSnapshot=true;
++        _ceDstRings[1].size=4096;
++        exchange=[this](const void *p,UInt32 n,void *out,UInt32 &bytes) {
++            return bmiTransportExchange(p,n,out,bytes);
++        };
++        diagReadHook=[this](UInt32 address,void *out,UInt32 bytes) {
++            ++diagnosticDMAs;
++            if(failDiagnostic){_ceDiagTransferUncertain=true;return false;}
++            memset(out,0,bytes);
++            if(bytes==8){
++                assert(address>=0x0044ee48 && address<0x0044ef48);
++                const UInt32 pointer=0xa114f000;
++                memcpy(out,&pointer,sizeof(pointer));
++            }else{assert(bytes==12 && address==0x0044f000);}
++            return true;
++        };
++        _regs.consume=[this]() {
++            assert(_regs.rxPosts==_regs.posts); // RX is posted before TX.
++            auto *tx=static_cast<Ath10k::CEDescriptor32 *>(_ceSrcRings[0].virtualAddress());
++            const auto &descriptor=tx[_regs.read];
++            auto *request=static_cast<const UInt32 *>(_bmiRequestBuffer.virtualAddress());
++            auto *rx=static_cast<Ath10k::CEDescriptor32 *>(_ceDstRings[1].virtualAddress());
++            const UInt32 slot=(_regs.rxWritten+511u)&511u;
++            assert(rx[slot].nbytes==0 && rx[slot].address==_bmiResponseBuffer.dmaAddress());
++            if(suppressReply)return;
++            UInt32 length=0;
++            if(request[0]==8){
++                assert(descriptor.nbytes==4);
++                Ath10k::BMIGetTargetInfoResponse info{12,_deviceId==Ath10k::kQCA9377Device?0x05020001u:0x05030000u,8};
++                memcpy(_bmiResponseBuffer.virtualAddress(),&info,sizeof(info));length=sizeof(info);
++            }else{
++                assert(request[0]==2 && descriptor.nbytes==12 && request[2]==256);
++                length=256;memset(_bmiResponseBuffer.virtualAddress(),0x5a,length);++memoryReplies;
++            }
++            rx[slot].nbytes=static_cast<UInt16>(length);
++            _regs.rxRead=_regs.rxWritten;
++        };
++    }
++    bool readMemory() {
++        Ath10k::BMIReadMemoryRequest request{2,0xa0400,256};
++        UInt8 response[256]{};UInt32 length=sizeof(response);
++        if(!bmiTransportExchange(&request,sizeof(request),response,length))return false;
++        assert(length==sizeof(response));
++        for(auto byte:response)assert(byte==0x5a);
++        return true;
++    }
++    bool queryAgain() {
++        UInt32 command=8,length=12;Ath10k::BMIGetTargetInfoResponse info{};
++        return bmiTransportExchange(&command,sizeof(command),&info,length);
++    }
++};
++
++int main() {
++    for(bool qca9377:{true,false}) {
++        BMISequence d(qca9377);
++        assert(d.runBMIGetTargetInfoTest() && d._bmiGetTargetInfoSucceeded);
++        assert(d._bmiEvidenceCondition && d._bmiEvidenceCaptured[0]);
++        const unsigned expected=qca9377?4:0;
++        assert(d.diagnosticDMAs==expected);
++        UInt32 retained[2][2][18];memcpy(retained,d._bmiEvidenceCE,sizeof(retained));
++        // Same number of normal BMI reads as the QCA9377 field snapshot.
++        for(unsigned i=0;i<2899;++i) {
++            assert(d.readMemory());
++            assert(d.diagnosticDMAs==expected);
++        }
++        assert(d.memoryReplies==2899 && d.queryAgain());
++        assert(d.diagnosticDMAs==expected && !d._bmiTransferUncertain);
++        assert(memcmp(retained,d._bmiEvidenceCE,sizeof(retained))==0);
++        // A later READ_MEMORY timeout must not run the identity ROM probe.
++        d.suppressReply=true;
++        assert(!d.readMemory() && d._bmiTimedOut && d._bmiTransferUncertain);
++        assert(d.diagnosticDMAs==expected && !d._bmiEvidenceCaptured[1]);
++        assert(memcmp(retained,d._bmiEvidenceCE,sizeof(retained))==0);
++        const auto posts=d._regs.posts;
++        assert(!d.readMemory() && d._regs.posts==posts); // No uncertain-DMA retry.
++    }
++    {BMISequence d;d.failDiagnostic=true;
++        assert(!d.runBMIGetTargetInfoTest() && d.diagnosticDMAs==1);
++        assert(d._ceDiagTransferUncertain && !d._regs.posts && !d._regs.rxPosts);}
++    puts("BMI evidence scope passed: actual identity/transport, retained flag, 2899 readback replies per chip, post-download query, timeout, no DMA retry and diagnostic-failure stop.");
++}
+diff --git "a/tests/test_recovery.cpp" "b/tests/test_recovery.cpp"
+--- "a/tests/test_recovery.cpp"
++++ "b/tests/test_recovery.cpp"
+@@ -46,7 +46,7 @@
+  good._wmiScan.generation=10;good.fillControlInfo(response);
+  assert(response.length==112 && response.data[32]==3 && !memcmp(response.data+33,"abc",3));
+  assert(Ath10k::wmiReadLE32(response.data+4)==10 && int32_t(Ath10k::wmiReadLE32(response.data+12))==-50);
+- assert(!strcmp(reinterpret_cast<char *>(response.data+68),"0.0.97"));
++ assert(!strcmp(reinterpret_cast<char *>(response.data+68),"0.0.98"));
+  assert(Ath10k::wmiReadLE32(response.data)&512);
+  good._wmiScan.completed=true;good._wmiScan.failed=true;good._wmiScan.cancelRequested=true;good._wmiScan.started=true;
+  good.fillControlInfo(response);assert(Ath10k::wmiReadLE32(response.data+108)==15);
+diff --git "a/validation/bmi-boot-0.0.98.json" "b/validation/bmi-boot-0.0.98.json"
+new file mode 100644
+--- /dev/null
++++ "b/validation/bmi-boot-0.0.98.json"
+@@ -0,0 +1,24 @@
++{
++  "version": "0.0.98",
++  "baseline": "0.0.97",
++  "baseline_regression": "first normal READ_MEMORY incorrectly adds diagnostic DMA; reproduced before fix",
++  "checks": [
++    {
++      "name": "board-bmi-0.0.98",
++      "returncode": 0,
++      "seconds": 40.59
++    },
++    {
++      "name": "recovery-0.0.98",
++      "returncode": 0,
++      "seconds": 0.29
++    },
++    {
++      "name": "shell-syntax-and-version-consistency",
++      "returncode": 0
++    }
++  ],
++  "native_build": "not run; macOS/Xcode unavailable",
++  "hardware_boot_duration": "not measured",
++  "location_and_steady_state_cpu": "not changed"
++}
+diff --git "a/validation/bmi-evidence-baseline-0.0.97.log" "b/validation/bmi-evidence-baseline-0.0.97.log"
+new file mode 100644
+--- /dev/null
++++ "b/validation/bmi-evidence-baseline-0.0.97.log"
+@@ -0,0 +1,2 @@
++Expected failure on the unmodified 0.0.97 transport. Exit -6
++bmi-evidence-baseline: tests/test_bmi_evidence_scope.cpp:79: int main(): Assertion `d.diagnosticDMAs==expected' failed.
+diff --git "a/validation/board-bmi-0.0.98.log" "b/validation/board-bmi-0.0.98.log"
+new file mode 100644
+--- /dev/null
++++ "b/validation/board-bmi-0.0.98.log"
+@@ -0,0 +1,49 @@
++Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
++Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++Prepared QCA9377/hw1.1: 0 board keys, 1 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
++Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
++Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++Prepared QCA6174/hw3.2: 77 board keys, 39 unique boards, API1 fallback=no; firmware WLAN.RM.4.4.1-00309-
++Prepared QCA9377/hw1.1: 37 board keys, 8 unique boards, API1 fallback=yes; firmware WLAN.TF.2.1-00021-QCARMSWP-1
++CE4 production allocator/effective-config regression passed (default, 3 fallbacks, clean failure).
++BSS channels passed: 38 channels, DS-only/HT-only/DS+HT, same/different SSIDs in both orders, adjacent reception and malformed/cross-band guards.
++Board regression passed: bss_channels
++DMA production helper passed: low32/default and high-physical/IOMMU paths, split bounce segments, bounded fallback, span/offset guards, cache/sync and 14 failure cleanups.
++Board regression passed: dma_policy
++Board catalog passed: 114 exact keys (12 variants), Dell/Killer/Lenovo hashes, shared firmware, deduplicated boards, chip fallback and missing-board/ROM guards.
++Board regression passed: board_catalog
++PLL passed: actual BMI read/write ABI, 8 efuse crystals for 6174/9377, independent register/RAM vectors, 20 failure stops, bounded timeout, closed-BMI and profile guards.
++Board regression passed: pll
++PLL RAM integration passed: original board guard reproduced, actual PLL/helper/BMI send/CE0 used for 6174 and 9377; three exact words before board upload, 14 refusal cases, timeout/doorbell uncertainty and DMA sync failures.
++Board regression passed: pll_memory
++Board regression passed: board_flow
++BMI identity passed: actual GET_TARGET_INFO rejects truncated/zero/wrong QCA9377 identity and transport failure; no board/OTP/firmware writes.
++Board regression passed: bmi_identity
++Board regression passed: qca9377_flow
++Board regression passed: bmi_transport
++BMI ROM diagnostic passed: bounded response/CE1 reads, candidate identity, address checks, failures, stability, no BMI repost and retention after quiesce.
++Board regression passed: bmi_rom
++BMI evidence scope passed: actual identity/transport, retained flag, 2899 readback replies per chip, post-download query, timeout, no DMA retry and diagnostic-failure stop.
++Board regression passed: bmi_evidence_scope
++Automatic board-selection host tests passed; physical hardware was not exercised.
++test_board2_optional_and_api1_is_chip_specific (test_payload.PayloadTests.test_board2_optional_and_api1_is_chip_specific) ... ok
++test_catalog_aliases_and_unselected_corruption (test_payload.PayloadTests.test_catalog_aliases_and_unselected_corruption) ... ok
++test_exact_not_prefix_match (test_payload.PayloadTests.test_exact_not_prefix_match) ... ok
++test_fallback_rejects_corrupt_container_and_foreign_firmware (test_payload.PayloadTests.test_fallback_rejects_corrupt_container_and_foreign_firmware) ... ok
++test_firmware_rejects_missing_duplicate_codeswap_wrong_ops (test_payload.PayloadTests.test_firmware_rejects_missing_duplicate_codeswap_wrong_ops) ... ok
++test_known_board_hashes (test_payload.PayloadTests.test_known_board_hashes) ... ok
++test_missing_duplicate_wrong_size (test_payload.PayloadTests.test_missing_duplicate_wrong_size) ... ok
++test_otp_feature_bit (test_payload.PayloadTests.test_otp_feature_bit) ... ok
++test_prepare_is_deterministic_and_validates_before_writes (test_payload.PayloadTests.test_prepare_is_deterministic_and_validates_before_writes) ... ok
++test_qca9377_profile (test_payload.PayloadTests.test_qca9377_profile) ... ok
++test_real_inputs (test_payload.PayloadTests.test_real_inputs) ... ok
++test_segmented_image_validation (test_payload.PayloadTests.test_segmented_image_validation) ... ok
++test_skip_clock_feature_bit (test_payload.PayloadTests.test_skip_clock_feature_bit) ... ok
++test_truncated_and_hostile_lengths (test_payload.PayloadTests.test_truncated_and_hostile_lengths) ... ok
++
++----------------------------------------------------------------------
++Ran 14 tests in 1.356s
++
++OK
+diff --git "a/validation/field-qca9377-0.0.97-summary.json" "b/validation/field-qca9377-0.0.97-summary.json"
+new file mode 100644
+--- /dev/null
++++ "b/validation/field-qca9377-0.0.97-summary.json"
+@@ -0,0 +1,25 @@
++{
++  "source": "User-supplied IORegistry; whitelisted non-network-identifying fields only",
++  "snapshot": {
++    "Ath10kDriverVersion": "0.0.97",
++    "Ath10kChip": "Qualcomm Atheros QCA9377",
++    "Ath10kBoardLookupStatus": "board-api2-exact",
++    "Ath10kWMIInitSucceeded": "Yes",
++    "Ath10kWMIRuntimeActive": "Yes",
++    "Ath10kConnectionState": "connected-wpa2",
++    "Ath10kEthernetLinkUp": "Yes",
++    "Ath10kBMIReadMemoryTransactionCount": 2899,
++    "Ath10kCE7DiagTransactionCount": 11637,
++    "Ath10kCE7DiagSyncOutCount": 58185,
++    "Ath10kCE7DiagSyncInCount": 23276,
++    "Ath10kBMIEvidenceCondition": "Yes",
++    "Ath10kBMITimedOut": "No",
++    "Ath10kFirmwareReadbackSucceeded": "Yes",
++    "Ath10kWMIRuntimePollIntervalMs": 100,
++    "Ath10kRuntimeIRQWorker": "Yes"
++  },
++  "timezone_from_screenshot": "US/Pacific",
++  "network_time_from_screenshot": "On",
++  "boot_log_note": "8 PMRD messages only; not a timed BMI/CE7 boot trace",
++  "real_boot_seconds": "not measured"
++}
+diff --git "a/validation/recovery-0.0.98.log" "b/validation/recovery-0.0.98.log"
+new file mode 100644

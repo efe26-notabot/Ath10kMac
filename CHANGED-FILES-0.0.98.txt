@@ -1,0 +1,33 @@
+Ath10kMac 0.0.97 -> 0.0.98 (QCA9377 boot candidate)
+
+Functional driver change: src/kext/Ath10kPCIDevice.cpp, bmiExchange() transaction-local evidence scope.
+Ath10kUserClient.cpp and kmod_info.c contain version updates only.
+
+Modified:
+  .github/workflows/ath10kmac-release.yml
+  Ath10kMac.kext/Contents/Info.plist
+  README.md
+  SOURCE-HASHES-current.json
+  src/kext/Ath10kPCIDevice.cpp
+  src/kext/Ath10kUserClient.cpp
+  src/kext/kmod_info.c
+  tests/run-board-tests.sh
+  tests/run-tests.sh
+  tests/test_recovery.cpp
+
+Added:
+  CHANGED-FILES-0.0.98.txt
+  CHANGES-0.0.98.md
+  FIX-0.0.98.patch
+  QCA9377-0.0.98-analysis.md
+  tests/test_bmi_evidence_scope.cpp
+  validation/bmi-boot-0.0.98.json
+  validation/bmi-evidence-baseline-0.0.97.log
+  validation/board-bmi-0.0.98.log
+  validation/field-qca9377-0.0.97-summary.json
+  validation/recovery-0.0.98.log
+
+Removed: none
+
+Firmware, board catalogs, DMA/reset/PLL algorithms, networking ABI and app sources are unchanged.
+Native Xcode build and real boot-time improvement remain pending.

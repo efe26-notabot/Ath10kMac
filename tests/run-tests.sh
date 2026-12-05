@@ -142,6 +142,9 @@ echo 'QCA9377 profile/board/OTP/WLAN regressions passed (actual production metho
 ASAN_OPTIONS=detect_leaks=0 "$test_tmp_dir/bmi-transport"
 echo 'BMI transport regression passed (actual method; RX before TX, descriptor-first completion, bounce DMA, timeout, no retry).'
 "${CXX:-c++}" -std=c++17 "${ATH10K_HOST_TEST_OPT:--O2}" -Wall -Wextra -Werror -fsanitize=address,undefined \
+    -I"$test_tmp_dir" -Isrc/kext tests/test_bmi_evidence_scope.cpp -o "$test_tmp_dir/bmi-evidence-scope"
+ASAN_OPTIONS=detect_leaks=0 "$test_tmp_dir/bmi-evidence-scope"
+"${CXX:-c++}" -std=c++17 "${ATH10K_HOST_TEST_OPT:--O2}" -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I"$test_tmp_dir" -Isrc/kext tests/test_bmi_rom.cpp -o "$test_tmp_dir/bmi-rom"
 ASAN_OPTIONS=detect_leaks=0 "$test_tmp_dir/bmi-rom"
 

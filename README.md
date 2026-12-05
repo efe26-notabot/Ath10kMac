@@ -4,23 +4,25 @@
 
 ## Português (Brasil)
 
-## Compilação pelo Xcode (0.0.96)
+## Compilação pelo Xcode (0.0.98)
 
 Abra `Ath10kMac.xcodeproj`, execute **Product → Clean Build Folder** e **Product → Build**. No grupo **Products**, use **Show in Finder** na kext. O produto do Xcode recebe o executável gerado pelo Makefile; a cópia completa também está em `build/out/Ath10kMac.kext`. A pasta `Ath10kMac.kext` na raiz é o modelo, não a saída compilada. Consulte [BUILD-FIX-0.0.95.md](BUILD-FIX-0.0.95.md).
 
 
 Ath10kMac é uma extensão de kernel (kext) para macOS, criada para as placas Wi-Fi **Qualcomm Atheros QCA6174 e QCA9377**. O driver foi desenvolvido em C++/IOKit, usando o **ath10k do Linux** como referência para os protocolos, a inicialização do hardware e a comunicação com o firmware.
 
-**Versão 0.0.96 (candidata de correção do RX após repouso):** substitui o pool inicial de quase 2 MB contíguos por 1.023 buffers DMA independentes de 2 KB, usados desde a inicialização e reutilizados durante o tráfego. Mantém as correções de DMA, CE4 e compilação pelo Xcode da 0.0.95. O app recebe o motivo real quando o runtime para, e o IORegistry identifica qual alocação HTT RX falhou. **O retorno do repouso ainda precisa ser validado no notebook afetado.** Consulte [CHANGES-0.0.96.md](CHANGES-0.0.96.md).
+**Versão 0.0.98 (candidata para o boot da QCA9377):** limita a coleta diagnóstica BMI/CE7 à consulta inicial de identidade, evitando quatro leituras extras nos comandos seguintes. Preserva a verificação integral do firmware e as proteções de DMA. O teste reproduziu a falha na 0.0.97 e passou após a correção; a melhoria de boot ainda precisa ser medida no Mac. Consulte [CHANGES-0.0.98.md](CHANGES-0.0.98.md).
 
-**A QCA6174 foi confirmada funcional no notebook testado com a versão 0.0.92, incluindo o retorno do repouso. A seleção automática de board foi confirmada na QCA6174 na 0.0.93. Há um relato de falha intermitente após o repouso em outro notebook; a correção da 0.0.96 e o funcionamento completo da QCA9377 ainda precisam de validação em hardware.**
+**Versão 0.0.97 (candidata de correção da descoberta em 5 GHz):** corrige a rejeição de beacons que informam um canal de 5 GHz no elemento DS Parameter. Mantém o cache por BSSID, a validação de tamanho dos elementos, as regras regulatórias e as correções de DMA/repouso da 0.0.96. Acrescenta contadores de recepção, aceitação e rejeição por faixa, com o canal e o valor do último DS rejeitado. **A causa exata no notebook reportado ainda precisa ser confirmada em hardware.** Consulte [CHANGES-0.0.97.md](CHANGES-0.0.97.md).
+
+**A QCA6174 foi confirmada funcional no notebook testado com a versão 0.0.92, incluindo o retorno do repouso. A seleção automática de board foi confirmada na QCA6174 na 0.0.93. Há um relato de falha intermitente após o repouso em outro notebook; a correção da 0.0.96 e o retorno do repouso da QCA9377 ainda precisam de validação em hardware. Um relato com a 0.0.97 confirma seleção exata de board Dell 1028:1810, WMI e conexão WPA2 ativos nessa QCA9377, com boot lento sob investigação na 0.0.98.**
 
 ### Compatibilidade
 
 | Placa | Identificação PCI | Situação |
 | --- | --- | --- |
 | **QCA6174** | `168c:003e` | **Validada na 0.0.92 no notebook testado**, com conexão, tráfego em 2,4 GHz e 5 GHz e recuperação após o repouso. Seleção automática confirmada na 0.0.93; falha intermitente após repouso em outro notebook está sob investigação na 0.0.96. |
-| **QCA9377** | `168c:0042` | **Experimental.** A 0.0.93 corrige a ausência de seleção de board Lenovo `17aa:0901`; inicialização completa, conexão e repouso ainda precisam ser confirmados. |
+| **QCA9377** | `168c:0042` | **Experimental.** A 0.0.93 corrige a ausência de seleção de board Lenovo `17aa:0901`; inicialização e conexão WPA2 foram reportadas com a 0.0.97 em uma Dell 1028:1810. Boot lento sob investigação na 0.0.98; repouso e outros exemplares precisam de validação. |
 
 O projeto tem como alvo o **macOS em computadores Intel (x86_64)**. Os testes atuais foram realizados no **macOS Sequoia**. A confirmação de funcionamento da QCA6174 se refere ao notebook e às redes utilizados nos testes; outras revisões de placa e configurações ainda precisam de relatos da comunidade.
 
@@ -155,23 +157,25 @@ Obrigado também a todos que contribuírem com testes, relatos de problemas e me
 
 ## English
 
-## Building with Xcode (0.0.96)
+## Building with Xcode (0.0.98)
 
 Open `Ath10kMac.xcodeproj`, use **Product → Clean Build Folder**, then **Build**. Use **Show in Finder** on the kext under **Products**. Xcode stages the Makefile executable into its native product; the complete Makefile output is also in `build/out/Ath10kMac.kext`. The top-level source bundle is only a template. See [BUILD-FIX-0.0.95.md](BUILD-FIX-0.0.95.md).
 
 
 Ath10kMac is a kernel extension (kext) for macOS, created for **Qualcomm Atheros QCA6174 and QCA9377** Wi-Fi adapters. The driver was developed in C++/IOKit, using **Linux ath10k** as a reference for protocols, hardware initialization, and firmware communication.
 
-**Version 0.0.96 (post-sleep RX fix candidate):** replaces the initial nearly 2 MB contiguous pool with 1,023 independent 2 KB DMA buffers, mapped at startup and reused during traffic. Preserves the 0.0.95 DMA, CE4 and Xcode build fixes. The app receives the actual stopped-runtime reason, and IORegistry identifies the failing HTT RX allocation. **Sleep/wake still needs validation on the affected laptop.** See [CHANGES-0.0.96.md](CHANGES-0.0.96.md).
+**Version 0.0.98 (QCA9377 boot candidate):** scopes BMI/CE7 evidence to the initial identity query, avoiding four extra diagnostic reads during later eligible commands. Full firmware verification and DMA protections remain. The regression fails on 0.0.97 and passes after the fix; actual boot-time improvement still requires Mac testing. See [CHANGES-0.0.98.md](CHANGES-0.0.98.md).
 
-**QCA6174 was confirmed functional on the tested laptop with version 0.0.92, including recovery after sleep. Automatic board selection was confirmed on QCA6174 with 0.0.93. Intermittent failure after sleep was reported on another laptop; the 0.0.96 fix and full QCA9377 operation still require hardware validation.**
+**Version 0.0.97 (5 GHz discovery fix candidate):** fixes rejection of beacons carrying a 5 GHz channel in the DS Parameter element. Preserves per-BSSID caching, bounded element parsing, regulatory policy and the 0.0.96 DMA/sleep fixes. Adds per-band receive/accept/reject counters and the channel/value of the last rejected DS element. **The exact cause on the reported laptop still requires hardware confirmation.** See [CHANGES-0.0.97.md](CHANGES-0.0.97.md).
+
+**QCA6174 was confirmed functional on the tested laptop with version 0.0.92, including recovery after sleep. Automatic board selection was confirmed on QCA6174 with 0.0.93. Intermittent failure after sleep was reported on another laptop; the 0.0.96 fix and QCA9377 sleep recovery still require hardware validation. A 0.0.97 field report confirms exact Dell 1028:1810 board selection, active WMI and WPA2 connectivity on that QCA9377, with slow boot investigated in 0.0.98.**
 
 ### Compatibility
 
 | Adapter | PCI ID | Status |
 | --- | --- | --- |
 | **QCA6174** | `168c:003e` | **Validated with 0.0.92 on the tested laptop**, including connection, traffic on 2.4 GHz and 5 GHz, and recovery after sleep. Automatic selection confirmed in 0.0.93; intermittent post-sleep failure on another laptop is under investigation in 0.0.96. |
-| **QCA9377** | `168c:0042` | **Experimental.** Version 0.0.93 fixes missing board selection for Lenovo `17aa:0901`; full initialization, connection and sleep recovery still require confirmation. |
+| **QCA9377** | `168c:0042` | **Experimental.** Version 0.0.93 fixes missing board selection for Lenovo `17aa:0901`; initialization and WPA2 connectivity were reported on Dell 1028:1810 with 0.0.97. Slow boot is investigated in 0.0.98; sleep and other adapters still need validation. |
 
 The project targets **macOS on Intel computers (x86_64)**. Current testing was performed on **macOS Sequoia**. The QCA6174 results apply to the laptop and networks used for testing; other adapter revisions and configurations still need community testing reports.
 

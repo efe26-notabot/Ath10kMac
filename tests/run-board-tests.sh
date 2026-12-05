@@ -20,7 +20,7 @@ python3 tests/extract-production.py "$board_test_tmp/driver_methods.inc"
 "${CXX:-c++}" -std=c++17 -O1 -Wall -Wextra -Werror -fsanitize=address,undefined \
     -I"$board_test_tmp" -Isrc/kext tests/test_ce4_ring_fallback.cpp -o "$board_test_tmp/ce4-ring"
 ASAN_OPTIONS=detect_leaks=0 "$board_test_tmp/ce4-ring"
-for target in bss_channels dma_policy board_catalog pll pll_memory board_flow bmi_identity qca9377_flow; do
+for target in bss_channels dma_policy board_catalog pll pll_memory board_flow bmi_identity qca9377_flow bmi_transport bmi_rom bmi_evidence_scope; do
     "${CXX:-c++}" -std=c++17 -O1 -pthread -Wall -Wextra -Werror \
         -fsanitize=address,undefined -I"$board_test_tmp" -Isrc/kext \
         "tests/test_${target}.cpp" -o "$board_test_tmp/$target"

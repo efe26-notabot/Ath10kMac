@@ -1,0 +1,24 @@
+{
+  "version": "0.0.98",
+  "baseline": "0.0.97",
+  "baseline_regression": "first normal READ_MEMORY incorrectly adds diagnostic DMA; reproduced before fix",
+  "checks": [
+    {
+      "name": "board-bmi-0.0.98",
+      "returncode": 0,
+      "seconds": 40.59
+    },
+    {
+      "name": "recovery-0.0.98",
+      "returncode": 0,
+      "seconds": 0.29
+    },
+    {
+      "name": "shell-syntax-and-version-consistency",
+      "returncode": 0
+    }
+  ],
+  "native_build": "not run; macOS/Xcode unavailable",
+  "hardware_boot_duration": "not measured",
+  "location_and_steady_state_cpu": "not changed"
+}

@@ -1,0 +1,2 @@
+Expected failure on the unmodified 0.0.97 transport. Exit -6
+bmi-evidence-baseline: tests/test_bmi_evidence_scope.cpp:79: int main(): Assertion `d.diagnosticDMAs==expected' failed.

@@ -1,0 +1,25 @@
+{
+  "source": "User-supplied IORegistry; whitelisted non-network-identifying fields only",
+  "snapshot": {
+    "Ath10kDriverVersion": "0.0.97",
+    "Ath10kChip": "Qualcomm Atheros QCA9377",
+    "Ath10kBoardLookupStatus": "board-api2-exact",
+    "Ath10kWMIInitSucceeded": "Yes",
+    "Ath10kWMIRuntimeActive": "Yes",
+    "Ath10kConnectionState": "connected-wpa2",
+    "Ath10kEthernetLinkUp": "Yes",
+    "Ath10kBMIReadMemoryTransactionCount": 2899,
+    "Ath10kCE7DiagTransactionCount": 11637,
+    "Ath10kCE7DiagSyncOutCount": 58185,
+    "Ath10kCE7DiagSyncInCount": 23276,
+    "Ath10kBMIEvidenceCondition": "Yes",
+    "Ath10kBMITimedOut": "No",
+    "Ath10kFirmwareReadbackSucceeded": "Yes",
+    "Ath10kWMIRuntimePollIntervalMs": 100,
+    "Ath10kRuntimeIRQWorker": "Yes"
+  },
+  "timezone_from_screenshot": "US/Pacific",
+  "network_time_from_screenshot": "On",
+  "boot_log_note": "8 PMRD messages only; not a timed BMI/CE7 boot trace",
+  "real_boot_seconds": "not measured"
+}

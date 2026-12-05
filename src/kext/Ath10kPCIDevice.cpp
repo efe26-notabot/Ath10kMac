@@ -79,7 +79,7 @@ bool Ath10kPCIDevice::start(IOService *provider)
     if(auto *timeout=OSDynamicCast(OSNumber,getProperty("Ath10kBeaconTimeoutMs"))){
         const UInt32 value=timeout->unsigned32BitValue();_connection.beaconTimeoutMs=value>=10000 && value<=120000?value:30000;
     }
-    IOLog("Ath10kMac: start v0.0.97 (STA HT/VHT, secure RX and Ethernet traffic)\n");
+    IOLog("Ath10kMac: start v0.0.98 (STA HT/VHT, secure RX and Ethernet traffic)\n");
 
     if (!super::start(provider)) {
         IOLog("Ath10kMac: super::start failed\n");
@@ -124,7 +124,7 @@ bool Ath10kPCIDevice::start(IOService *provider)
     validateRegisterLayer();
     dumpHardwareCandidates();
 
-    // 0.0.97 probes for a device-specific IOMapper, but a null result is valid
+    // 0.0.98 probes for a device-specific IOMapper, but a null result is valid
     // on systems without an iommu-parent. IODMACommand::kMapped is still used
     // with the default/null mapper path, and all potentially double-buffered
     // memory is explicitly synchronized around DMA ownership changes.
@@ -2696,7 +2696,7 @@ void Ath10kPCIDevice::validateRegisterLayer()
     IOLog("Ath10kMac: MMIO layer attached=%s length=0x%llx\n",
           _regs.attached() ? "yes" : "no",
           (unsigned long long)_regs.length());
-    IOLog("Ath10kMac: MMIO policy=QCA6174 Host Interest + board/OTP/WLAN + BMI_DONE + HTC READY + Phase 3 HTC services in 0.0.97\n");
+    IOLog("Ath10kMac: MMIO policy=QCA6174 Host Interest + board/OTP/WLAN + BMI_DONE + HTC READY + Phase 3 HTC services in 0.0.98\n");
 
     if (!_regs.valid32(0))
         IOLog("Ath10kMac: ERROR BAR0 cannot satisfy even a 32-bit MMIO access\n");
@@ -3093,7 +3093,7 @@ bool Ath10kPCIDevice::coldResetTarget()
     }
 
     // Do not issue a target MMIO read here. Linux's cold-reset path also
-    // returns after the second delay; 0.0.97 verifies the released bit only
+    // returns after the second delay; 0.0.98 verifies the released bit only
     // after reacquiring target wake in probeTarget().
     _coldResetSucceeded = true;
     IOLog("Ath10kMac: cold reset pulse COMPLETE; post-reset readback deferred until wake reacquire\n");
@@ -4114,7 +4114,7 @@ bool Ath10kPCIDevice::runCE7DiagnosticReadTest()
         return false;
     }
 
-    // One reusable DMA buffer. 0.0.97 accepts a null device mapper and relies
+    // One reusable DMA buffer. 0.0.98 accepts a null device mapper and relies
     // on IODMACommand::kMapped plus explicit synchronize() calls so internal
     // double-buffering remains coherent with CPU-visible memory.
     if (!_dmaMapperReady) {
@@ -4568,10 +4568,17 @@ bool Ath10kPCIDevice::validateBMIPipeStructure(UInt32 ceId,
 bool Ath10kPCIDevice::bmiExchange(const void *request, UInt32 requestLength,
                                   void *response, UInt32 &responseLength)
 {
+    const bool targetInfoCommand=request && requestLength==4 &&
+        Ath10k::htcReadLE16(static_cast<const UInt8 *>(request))==Ath10k::kBMIGetTargetInfo &&
+        static_cast<const UInt8 *>(request)[2]==0 && static_cast<const UInt8 *>(request)[3]==0;
+    // Retained evidence describes an earlier query. It must never enable CE7
+    // diagnostic DMA for later READ_MEMORY, PLL or post-download commands.
+    const bool collectTargetInfoEvidence=targetInfoCommand && _bmiGetTargetInfoAttempted &&
+        !_bmiGetTargetInfoSucceeded && !_boot.attempted;
     if (_bmiGetTargetInfoAttempted && !_bmiGetTargetInfoSucceeded && !_boot.attempted) {
         _bmiEvidenceEntered=true;
         _bmiEvidenceRequestLength=requestLength;
-        _bmiEvidenceCondition=request && (requestLength==4 && Ath10k::htcReadLE16(static_cast<const UInt8 *>(request))==8 && static_cast<const UInt8 *>(request)[2]==0 && static_cast<const UInt8 *>(request)[3]==0);
+        _bmiEvidenceCondition=targetInfoCommand;
         if(request && requestLength==4){
             const auto *bytes=static_cast<const UInt8 *>(request);
             _bmiEvidenceCommand=static_cast<UInt32>(bytes[0]) | (static_cast<UInt32>(bytes[1])<<8) |
@@ -4681,7 +4688,7 @@ bool Ath10kPCIDevice::bmiExchange(const void *request, UInt32 requestLength,
     bzero(txDesc, sizeof(*txDesc));
     bzero(rxDesc, sizeof(*rxDesc));
 
-    if(_bmiEvidenceCondition && _deviceId==Ath10k::kQCA9377Device){
+    if(collectTargetInfoEvidence && _deviceId==Ath10k::kQCA9377Device){
         captureBMIROMEvidence(true);
         // CE7 may have posted a diagnostic DMA before failing. Never start a
         // BMI transaction if ownership of that transfer became uncertain.
@@ -4726,7 +4733,7 @@ bool Ath10kPCIDevice::bmiExchange(const void *request, UInt32 requestLength,
 
     // GET_TARGET_INFO contains no credentials. Observe only; never clear W1C
     // status, retry DMA, or interpret a failed read as a valid register value.
-    if(requestLength==4 && Ath10k::htcReadLE16(static_cast<const UInt8 *>(request))==8 && static_cast<const UInt8 *>(request)[2]==0 && static_cast<const UInt8 *>(request)[3]==0){
+    if(collectTargetInfoEvidence){
         _bmiEvidenceCaptured[0]=true;
         UInt32 *descEvidence=_bmiEvidenceDescriptor[0];
         descEvidence[0]=txDesc->address;descEvidence[1]=txDesc->nbytes;descEvidence[2]=txDesc->flags;
@@ -4833,7 +4840,7 @@ bool Ath10kPCIDevice::bmiExchange(const void *request, UInt32 requestLength,
         _bmiTimedOut = true;
         // GET_TARGET_INFO contains no credentials. Observe only; never clear W1C
         // status, retry DMA, or interpret a failed read as a valid register value.
-        if(requestLength==4 && Ath10k::htcReadLE16(static_cast<const UInt8 *>(request))==8 && static_cast<const UInt8 *>(request)[2]==0 && static_cast<const UInt8 *>(request)[3]==0){
+        if(collectTargetInfoEvidence){
             _bmiEvidenceCaptured[1]=true;
             UInt32 *descEvidence=_bmiEvidenceDescriptor[1];
             descEvidence[0]=txDesc->address;descEvidence[1]=txDesc->nbytes;descEvidence[2]=txDesc->flags;
@@ -4885,7 +4892,7 @@ bool Ath10kPCIDevice::bmiExchange(const void *request, UInt32 requestLength,
         IOLog("Ath10kMac: BMI exchange TIMEOUT waited=%u us CE0 src-w/r=%u/%u expected=%u CE1 dst-w/r=%u/%u posted=%u completed=%u; DMA state UNCERTAIN\n",
               waitedUs, _bmiCE0SrcWrite, srcRead, txNext,
               _bmiCE1DstWrite, dstRead, rxNext, completedBytes);
-        if(_bmiEvidenceCondition) captureBMIROMEvidence();
+        if(collectTargetInfoEvidence) captureBMIROMEvidence();
         return false;
     }
 
@@ -6607,14 +6614,14 @@ bool Ath10kPCIDevice::probeTarget()
         IOLog("Ath10kMac: WMI bootstrap status=%s service-ready=%s safe-reset=%s; inspect WMIRuntimeActive for live receiver\n",
               _wmi.status, _wmi.serviceReady ? "yes" : "no", quiesceOk ? "yes" : "no");
     else if (runtimeOk)
-        IOLog("Ath10kMac: NOTE 0.0.97 Phase 3 step 2 active: HTC reserved control, WMI_CONTROL and HTT_DATA endpoints connected; SETUP_COMPLETE deferred until CE2/WMI RX; data TX disabled\n");
+        IOLog("Ath10kMac: NOTE 0.0.98 Phase 3 step 2 active: HTC reserved control, WMI_CONTROL and HTT_DATA endpoints connected; SETUP_COMPLETE deferred until CE2/WMI RX; data TX disabled\n");
     else if (_htcAttempted && !htcOk)
-        IOLog("Ath10kMac: NOTE 0.0.97 HTC service setup incomplete status=%s; target was safely reset=%s\n",
+        IOLog("Ath10kMac: NOTE 0.0.98 HTC service setup incomplete status=%s; target was safely reset=%s\n",
               _htcStatus, quiesceOk ? "yes" : "no");
     else if (complete)
-        IOLog("Ath10kMac: NOTE 0.0.97 received valid HTC READY then safe reset. Firmware is no longer running; HTC service setup/WMI/HTT and Wi-Fi interface are not active\n");
+        IOLog("Ath10kMac: NOTE 0.0.98 received valid HTC READY then safe reset. Firmware is no longer running; HTC service setup/WMI/HTT and Wi-Fi interface are not active\n");
     else
-        IOLog("Ath10kMac: NOTE 0.0.97 milestone incomplete; inspect Host Interest, board, OTP, WLAN, BOOT/HTC, CE/IRQ runtime and quiesce telemetry\n");
+        IOLog("Ath10kMac: NOTE 0.0.98 milestone incomplete; inspect Host Interest, board, OTP, WLAN, BOOT/HTC, CE/IRQ runtime and quiesce telemetry\n");
 
     return complete;
 }
@@ -7107,7 +7114,7 @@ void Ath10kPCIDevice::publishDiagnosticProperties()
     setProperty("Ath10kOTPMilestoneSucceeded", _otpDownloadSucceeded && _otpExecuteSucceeded &&
                 _otpResultAccepted && (_bmiQuiesceSucceeded || _runtimeActive) && !_dmaQuarantine);
     setProperty("Ath10kBMIDoneSent", _boot.doneSent);
-    setProperty("Ath10kDriverVersion", "0.0.97");
+    setProperty("Ath10kDriverVersion", "0.0.98");
     setProperty("Ath10kHTCAttempted", _htcAttempted);
     setProperty("Ath10kWMIInitStatus",_wmiInit.status);
     setProperty("Ath10kWMIInitSubmitted",_wmiInit.submitted);

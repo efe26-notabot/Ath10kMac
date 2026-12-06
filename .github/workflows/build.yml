@@ -1,0 +1,16 @@
+name: Build macOS App
+on:
+  workflow_dispatch:
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build App
+        run: |
+          xcodebuild -configuration Release -derivedDataPath build CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO
+      - name: Upload App
+        uses: actions/upload-artifact@v4
+        with:
+          name: Ath10k-Connectivity
+          path: build/Build/Products/Release/*.app
